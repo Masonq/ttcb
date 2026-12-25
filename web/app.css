@@ -134,3 +134,4 @@ input[type=time].chip[aria-pressed=true]{color:var(--sheet);-webkit-text-fill-co
 .toast{transform:translateY(calc(-100% - var(--top) - 40px));visibility:hidden;transition:transform .55s cubic-bezier(.2,1.12,.35,1),visibility 0s .55s}.toast.on{transform:none;visibility:visible;transition:transform .55s cubic-bezier(.2,1.12,.35,1)}
 .logo{object-fit:cover}.cap{position:absolute;left:0;right:0;top:0;height:calc(var(--top) + 6px);background:#171717;z-index:8;opacity:0;transition:opacity .25s;pointer-events:none;display:none}.tg .cap{display:block}.cap.on{opacity:1}
 .view>canvas{z-index:0}.head{position:relative;z-index:1}.sheet{z-index:2}
+.app{background:var(--gt,#171717)}.app.dn{background:var(--sheet)}.view>canvas{transform-origin:50% 0}.cap{background:light-dark(#171717,#1d1c1e)}

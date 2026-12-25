@@ -53,7 +53,7 @@ if(gl){const mk=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compi
 let q=Math.min(devicePixelRatio||1,2);
 const size=()=>{cv.width=cv.clientWidth*q|0;cv.height=cv.clientHeight*q|0;if(ok)gl.viewport(0,0,cv.width,cv.height)};
 const ro=new ResizeObserver(()=>{size();edge();if(calm)draw(0)});ro.observe(cv);
-function ground(h,at){g0=gp>=1?g1:g1;g1=hex(h);gp=calm?1:0;gc=at||[0,-1];if(!ok)cv.style.background=h}
+function ground(h,at){g0=gp>=1?g1:g1;g1=hex(h);gp=calm?1:0;gc=at||[0,-1];$('#app').style.setProperty('--gt',`rgb(${g1.map(c=>Math.min(255,Math.round(c*280.5)))})`);if(!ok)cv.style.background=h}
 function scene(name,at){let s=S[name];if(name=='game'){const g=cur,k=(g.n-free(g))/g.n,r=.24+.36*k,tr=g.t;s={g:tr?'#3D4899':'#F64A96',b:[[.36,.24,r,tr?P:W],[-.34,.50,.13,tr?W:K],[-.10,.06,.10,tr?P:W],[.80,-.26,.09,tr?W:W],[-.62,.16,.07,tr?P:W]]}}
  s.b.forEach((b,i)=>{B[i].T=b;if(calm){B[i].x=b[0];B[i].y=b[1];B[i].r=b[2];B[i].c=[...b[3]]}else{B[i].vx+=(Math.random()-.5)*2.4;B[i].vy+=(Math.random()-.2)*2.2}});if(at)ground(s.g,at);wv+=.5;if(name=='new')SL.forEach(x=>x.sync());if(calm)draw(0)}
 

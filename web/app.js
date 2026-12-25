@@ -30,7 +30,10 @@ function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[da
  $('#bb').ariaLabel=t('bot');$$('.back').forEach(b=>b.ariaLabel=t('back'));$$('#tabs button').forEach((b,i)=>b.ariaLabel=t(TABS[i]=='me'?'plays':TABS[i]))}
 
 /* the top row melts away before it reaches the clock */
-function fade(v){const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':''}
+function fade(v){const s=v.scrollTop,H=cv.clientHeight;
+ /* pulled down: the liquid stretches to the top edge; pulled up: the space below keeps the sheet's colour */
+ cv.style.transform=s<0?`translateY(${s}px) scale(${1-s/H})`:'';app.classList.toggle('dn',s>0);
+ const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':''}
 
 /* ---------- navigation */
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];
