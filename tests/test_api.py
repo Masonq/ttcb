@@ -55,6 +55,16 @@ def test_flow(c):
     s = c.post(f"/api/seeks/{s['id']}/reply", headers=H(3, "third")).json()[0]; assert s["said"]
     assert "U3" in c.get("/api/inbox", headers=H(2)).json()[0]["text"]
     assert c.post("/api/admin/people/2/admin", headers=ADM).status_code == 200
+    assert c.post("/api/admin/people/3/admin", headers=H(2)).status_code == 403       # an admin cannot make admins, the owner can
+    assert c.post("/api/admin/people/1/admin", headers=ADM).status_code == 409
+    assert "админ" in c.get("/api/inbox", headers=H(2)).json()[0]["text"]
+    S = lambda n, h=ADM: c.post("/api/admin/staff", json={"username": n}, headers=h)
+    assert S("@third").json()["wait"] == [] and c.get("/api/boot", headers=H(3, "third")).json()["user"]["admin"] == 1
+    assert S("https://t.me/NewGuy").json()["wait"] == ["newguy"] and S("a b").status_code == 409 and S("@third").json()["error"] == "already_admin"
+    assert S("@xxxxx", H(2)).status_code == 403
+    assert c.get("/api/boot", headers=H(77, "newguy")).json()["user"]["admin"] == 1 and c.get("/api/admin/staff", headers=ADM).json()["wait"] == []
+    from app.news import tidy
+    assert tidy("🔄 Третий этап 🇯🇵  \n🥇 Сыграть\n1️⃣Раз\nсезона\x02https://a\x03 TTCB\x04! ⁉️ 24 + 5") == "Третий этап\n1. Сыграть\n1. Раз\nсезона \x02https://a\x03TTCB\x04! 24 + 5"
     assert c.get("/api/boot", headers=H(2)).json()["user"]["admin"] == 1
     assert c.delete(f"/api/admin/games/{i}", headers=ADM).status_code == 200
     assert c.post("/api/admin/locs", json={"name": "X", "map": "javascript:alert(1)"}, headers=ADM).status_code == 422

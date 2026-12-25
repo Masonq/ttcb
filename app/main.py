@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import date
@@ -89,6 +90,16 @@ async def admin(u=Depends(me)):
     return u
 
 
+async def owner(u=Depends(admin)):
+    if not is_owner(u):
+        raise HTTPException(403, "owner")
+    return u
+
+
+def is_owner(u):
+    return (u["username"] or "").lower() in OWNERS
+
+
 # ---------- shapes for the app
 def short(g, uid):
     e = core.mine(g["id"], uid)
@@ -145,7 +156,7 @@ def seeks(u):
 async def boot(u=Depends(me)):
     now, uid = core.now(), u["id"]
     past = d.all(GQ + "join entries e on e.game=g.id where e.user=? and e.state='main' and g.status='done' order by g.start desc limit 30", uid)
-    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "n_new", "admin")} | stats(uid),
+    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "n_new", "admin")} | stats(uid) | {"owner": is_owner(u)},
             "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.start>? order by g.start", now)],
             "past": [short(g, uid) for g in past], "seeks": seeks(u),
             "locs": [dict(x) for x in d.all("select id,name,address addr,map,active from locations order by sort,id") if x["active"] or u["admin"]],
@@ -342,15 +353,54 @@ def _map(b):
 @app.get("/api/admin/people")
 async def people(u=Depends(admin)):
     return d.all("select u.id,u.name,u.username,u.photo,u.dm,u.admin,u.id%6 hue,(select count(*) from entries e join games g on g.id=e.game where e.user=u.id and e.state='main' and g.status='done' and coalesce(e.came,1)=1) games,"
-                 "(select count(*) from entries e where e.user=u.id and (e.came=0 or e.why in ('late','expired'))) miss from users u where u.id>0 order by u.admin desc,games desc,u.name")
+                 "(select count(*) from entries e where e.user=u.id and (e.came=0 or e.why in ('late','expired'))) miss from users u where u.id>0 order by games desc,u.name")
 
 
 @app.post("/api/admin/people/{uid}/admin")
-async def role(uid: int, u=Depends(admin)):
-    if uid == u["id"]:
+async def role(uid: int, u=Depends(owner)):
+    x = d.one("select * from users where id=? and id>0", uid)
+    if not x or is_owner(x):
         raise Err("self")
-    d.x("update users set admin=1-admin where id=? and id>0", uid)
+    d.x("update users set admin=? where id=?", 1 - x["admin"], uid)
+    if not x["admin"]:
+        core.say(uid, "made", [[["b_open", "open:0"]]])
     return await people(u)
+
+
+def staff():
+    return {"admins": [{**x, "owner": is_owner(x)} for x in d.all("select id,name,username,photo,dm,id%6 hue from users where admin=1 order by created")],
+            "wait": [x["username"] for x in d.all("select username from invites order by created")]}
+
+
+@app.get("/api/admin/staff")
+async def get_staff(u=Depends(admin)):
+    return staff()
+
+
+class Nick(BaseModel):
+    username: str = Field(max_length=80)
+
+
+@app.post("/api/admin/staff")
+async def add_staff(b: Nick, u=Depends(owner)):
+    m = re.fullmatch(r"(?:https?://)?(?:t\.me/|@)?([A-Za-z]\w{3,31})/?", b.username.strip())
+    if not m:
+        raise Err("nick")
+    nick = m[1].lower()
+    x = d.one("select * from users where lower(username)=? and id>0", nick)
+    if x and x["admin"]:
+        raise Err("already_admin")
+    if x:
+        await role(x["id"], u)
+    else:      # not seen yet: becomes an admin on the first contact with the bot
+        d.x("insert or ignore into invites values(?,?)", nick, core.now())
+    return staff()
+
+
+@app.delete("/api/admin/staff/{nick}")
+async def del_invite(nick: str, u=Depends(owner)):
+    d.x("delete from invites where username=?", nick.lower())
+    return staff()
 
 
 # ---------- the page itself

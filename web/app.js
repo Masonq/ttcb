@@ -3,7 +3,7 @@
 const tg=self.Telegram?.WebApp,TG=!!tg?.initData,app=$('#app'),V=document.body.dataset.v;
 const ic=n=>`<svg class="i"><use href="#${n}"/></svg>`,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const C=['#ffb3d3','#c9cff5','#ffd2a8','#e3dde0','#f7a1c5','#aeb8f0'],TABS=['games','pals','mine','me'];
-let S=null,loc=0,stack=[],adm=false,openE=null,repl=null,busy=false,inbox=null,people=null,Q=null,openN=new Set(),editL=null,tm;
+let S=null,loc=0,stack=[],adm=false,openE=null,repl=null,busy=false,inbox=null,people=null,staff=null,Q=null,openN=new Set(),editL=null,tm;
 
 /* ---------- server */
 async function api(path,method='GET',body){
@@ -35,7 +35,7 @@ function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.inc
  const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',v=='game'||v=='new'||v=='seek');
  if(tab>=0){tt=37+74*tab;if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
  if(TG)stack.length?tg.BackButton.show():tg.BackButton.hide();
- render();const p=e&&e.clientX!=null&&e.detail?at(e):[0,-1];scene({people:'me',locs:'pals'}[v]||v,p);ex=.5;ev=calm?0:-170;edge()}
+ render();const p=e&&e.clientX!=null&&e.detail?at(e):[0,-1];scene({people:'me',locs:'pals',admin:'bot',staff:'me'}[v]||v,p);ex=.5;ev=calm?0:-170;edge()}
 function goBack(e){const v=stack.pop()||'games';if(v=='game'&&cur)openGame(cur.id,e,true);else goTo(v,e,true)}
 async function openGame(id,e,back){const s=S.games.find(g=>g.id==id)||S.past.find(g=>g.id==id);openE=repl=null;if(!back)adm=false;
  if(s){cur=cur?.id==id&&cur.list?cur:{...s,list:null,res:null};goTo('game',e,back)}
@@ -54,8 +54,8 @@ function render(){if(!S)return;
   $('#mine').innerHTML=(m.map(row).join('')||`<button class="next" data-v="games"><span class="bt"><b style="font-size:20px">${t('pick')}</b>${ic('chevron-right')}</span></button>`)+(S.past.length?`<h2>${t('played')}</h2>`+S.past.map(row).join(''):'')}
  if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);const af=$('#v-me .logo');if(u.photo&&af.dataset.p!=u.photo){af.dataset.p=u.photo;const i=new Image;i.onload=()=>af.src=u.photo;i.src=u.photo}
   $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)+sw('n_new','calendar-event',t('n2'),u.n_new)}`+
-  (u.admin?`<h2>Для админа</h2>${S.chat?'':`<div class="hint">Чтобы игры сами появлялись в чате клуба, добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите в чате <b>/here</b></div>`}<button class="next" data-n="new" style="margin:10px 0 6px"><span class="bt"><b style="font-size:20px">Создать игру</b>${ic('plus')}</span></button><button class="set" data-n="people">${ic('users')}<span>Игроки</span>${ic('chevron-right')}</button><button class="set" data-n="locs">${ic('map-pin')}<span>Локации</span>${ic('chevron-right')}</button>`:'')}
- if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
+  (u.admin?`<button class="next" data-n="admin" style="margin:26px 0 0"><span class="bt"><span><b style="font-size:24px;display:block;line-height:1.2">Админка</b><span style="display:block;margin-top:6px">Игры, игроки, локации, админы</span></span><span class="plus">${ic('settings')}</span></span></button>`:'')}
+ if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo')}
 function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='wait',dl=hm(g.deadline);
  $('#gt').textContent=hm(g.start);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
@@ -83,11 +83,21 @@ function seekForm(){const sl=$('#kd').scrollLeft;$('#kd').innerHTML=chip('',t('a
 async function sendSeek(e){busy=true;try{S.seeks=await api('seeks','POST',{text:$('#kt').value,days:[...Q.days],parts:[...Q.parts],level:Q.level,loc:Q.loc||null});S.raw='';tap('success');$('#kt').value='';stack=[];goTo('pals',e);$('.post')?.classList.add('new');say(t('t_seek'))}catch(x){oops(x)}busy=false}
 
 /* ---------- club news */
-const EMO=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f]/gu,plain=s=>s.replace(/\x02.*?\x03|\x04/g,''),head_=s=>plain(s).split('\n').map(x=>x.replace(EMO,'').trim()).find(Boolean)||'TTCB';
+const plain=s=>s.replace(/\x02.*?\x03|\x04/g,''),head_=s=>plain(s).split('\n').map(x=>x.trim()).find(Boolean)||'TTCB';
 const rich=s=>s.split(/(\x02.*?\x03[^]*?\x04)/).map(x=>{const m=x.match(/^\x02(https?:.*?)\x03([^]*)\x04$/);return m?`<a href="${esc(m[1])}" target="_blank" rel="noopener">${esc(m[2])}</a>`:esc(x)}).join('');
-const pic=(n,i=0)=>n.photos[i]?`<img alt="" loading="lazy" src="/n/${esc(n.photos[i])}">`:'<span class="ball"></span>';
+const src_=p=>'/n/'+esc(p[0]),pic=n=>{const p=n.photos[0];if(!p)return'<span class="ball"></span>';const i=`<img alt="" loading="lazy" src="${src_(p)}">`;return Math.abs(p[1]/p[2]-1.778)<.03?i:`<img class="bl_" alt="" loading="lazy" src="${src_(p)}"><img class="in_" alt="" loading="lazy" src="${src_(p)}">`};
+/* whole photos: one fills the width, several stand in a row of equal height */
+const album=P=>{const m=Math.max(...P.map(p=>p[1]/p[2]));return P.length==1?`<div class="ph"><img alt="" loading="lazy" width="${P[0][1]}" height="${P[0][2]}" src="${src_(P[0])}"></div>`:`<div class="ph many" style="--m:${m.toFixed(3)}">${P.map(p=>`<img alt="" loading="lazy" style="aspect-ratio:${p[1]}/${p[2]}" src="${src_(p)}">`).join('')}</div>`};
+const body=s=>{const i=s.indexOf('\n'),h=i<0?s:s.slice(0,i);return plain(h).length<90&&i>0?`<b>${rich(h)}</b>${rich(s.slice(i))}`:rich(s)};
 const strip=()=>S.news.length?`<div class="h" style="margin-top:22px"><h2>${t('news')}</h2><button class="mini" data-n="news">${t('allnews')}</button></div><div class="nw">${S.news.slice(0,8).map(n=>`<button class="nc" data-nw="${n.id}"><span class="np">${pic(n)}</span><b>${esc(head_(n.text))}</b><small>${dshort(n.ts)}</small></button>`).join('')}</div>`:'';
-function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).length>260,o=openN.has(n.id)||!long;return`<article class="post art" id="n${n.id}">${n.photos.length?`<div class="ph ${n.photos.length>1?'many':''}">${n.photos.map((_,i)=>pic(n,i)).join('')}</div>`:''}<div class="tx ${o?'':'cut'}">${rich(n.text)}</div><div class="bt"><span class="mut">${when(n.ts)}</span>${o?`<button class="mini" data-u="${esc(n.url)}">${t('inch')}</button>`:`<button class="mini go" data-nm="${n.id}">${t('more')}</button>`}</div></article>`}).join('')}
+function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).length>260,o=openN.has(n.id)||!long;return`<article class="post art" id="n${n.id}">${n.photos.length?album(n.photos):''}<div class="tx ${o?'':'cut'}">${body(n.text)}</div><div class="bt"><span class="mut">${when(n.ts)}</span>${o?`<button class="mini" data-u="${esc(n.url)}">${t('inch')}</button>`:`<button class="mini go" data-nm="${n.id}">${t('more')}</button>`}</div></article>`}).join('')}
+
+/* ---------- admin home and staff */
+function adminHome(){const g=S.games.filter(g=>g.open),nav=(n,i,a,b)=>`<button class="set" data-n="${n}">${ic(i)}<span>${a}<br><small class="mut" style="font-weight:450">${b}</small></span>${ic('chevron-right')}</button>`;
+ $('#ad').innerHTML=`<button class="next" data-n="new" style="margin:4px 0 14px"><span class="bt"><b style="font-size:24px">Создать игру</b><span class="plus">${ic('plus')}</span></span></button>`+nav('staff','user-plus','Админы',S.user.owner?'Добавить или снять':'Кто управляет клубом')+nav('people','users','Игроки','Посещения, неявки, контакты')+nav('locs','map-pin','Локации','Адреса, показать или скрыть')+
+ `<div class="hint">${S.chat?'Чат клуба подключён: новые игры публикуются там сами. Чтобы сменить чат, напишите <b>/here</b> в другом.':`Чат клуба пока не подключён. Добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите в чате <b>/here</b>, тогда игры будут появляться там сами.`}</div>`+(g.length?`<h2>Ближайшие игры</h2>`+g.map(row).join(''):'')}
+function staffList(){const o=S.user.owner,L=staff;$('#sa').hidden=!o;$('#sc').textContent=L?`Всего: ${L.admins.length}`:'';
+ $('#sl').innerHTML=!L?'<div class="sk"></div>':L.admins.map(p=>`<div class="p" style="--c:${C[p.hue]};grid-template-columns:48px minmax(0,1fr) auto"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">${p.username?'@'+esc(p.username):'без ника'}</span></div>${p.owner?'<span class="st">владелец</span>':o?`<button class="mini" id="sr" data-x="${p.id}">Снять</button>`:''}</div>`).join('')+L.wait.map(n=>`<div class="p" style="--c:var(--line);grid-template-columns:48px minmax(0,1fr) auto"><i style="color:var(--tx)">${esc(n[0].toUpperCase())}</i><div><b>@${esc(n)}</b><span class="mut">Станет админом, когда откроет бота</span></div>${o?`<button class="mini" id="si" data-x="${esc(n)}">Убрать</button>`:''}</div>`).join('')+(o?`<p class="mut" style="margin-top:16px">Админы создают игры, меняют составы, отмечают оплату и правят локации. Добавлять и снимать админов можете только вы.</p>`:'')}
 
 /* ---------- organiser screens */
 const dl_=()=>[...Array(28)].map((_,i)=>key(Date.now()/1000+i*86400));
@@ -104,7 +114,7 @@ async function save(e){const b={type:F.t?'tournament':'practice',title:$('#ti').
  try{if(F.id){cur=norm(await api('admin/games/'+F.id,'PUT',b));await load();tap('success');goBack(e);say('Сохранено')}else{const{id}=await api('admin/games','POST',b);await load();loc=0;tap('success');goTo('games',e);say(S.chat?'Игра создана, бот публикует её в чате':'Игра создана');const c=$(`[data-g="${id}"]`);if(c){c.classList.add('new');setTimeout(()=>c.scrollIntoView({block:'center',behavior:calm?'auto':'smooth'}),500)}}}catch(x){oops(x)}busy=false}
 function box(){$('#bl').innerHTML=!inbox?'<div class="sk"></div><div class="sk"></div>':inbox.map(m=>`<div class="msg"><div class="bt"><b>${m.admin?t('toadm'):'TTCB'}</b><span class="mut">${rel(m.created)==t('today')?hm(m.created):when(m.created)}</span></div><p>${esc(m.text)}</p>${m.live?`<div class="ab"><button class="mini" id="bn0" data-x="${m.live}" data-no>${t('no')}</button><button class="mini pk" data-yes="${m.live}">${t('yes')}</button></div>`:''}</div>`).join('')||empty(t('nomsg'))}
 async function openBox(e){inbox=null;S.unread=0;S.raw='';goTo('bot',e);try{inbox=await api('inbox');render()}catch(x){oops(x)}}
-function ppl(){const q=$('#pq').value.toLowerCase();$('#pc').textContent=people?`Всего: ${people.length}`:'';$('#ppl').innerHTML=!people?'<div class="sk"></div>':people.filter(p=>(p.name+' '+p.username).toLowerCase().includes(q)).map(p=>{const o=openE==p.id;return`<button class="p ${o?'open':''}" style="--c:${C[p.hue]};grid-template-columns:48px minmax(0,1fr) auto" data-pe="${p.id}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">Игр: ${p.games}${p.miss?`, неявок: ${p.miss}`:''}${p.dm?'':'<br>бот не открыт'}</span></div><span class="st">${p.admin?'админ':''}</span></button>${o?`<div class="pa" style="padding-left:60px">${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${p.id!=S.user.id?`<button class="mini" id="ro" data-x="${p.id}">${p.admin?'Снять админа':'Сделать админом'}</button>`:''}</div>`:''}`}).join('')||empty('Никого не нашли')}
+function ppl(){const q=$('#pq').value.toLowerCase();$('#pc').textContent=people?`Всего: ${people.length}`:'';$('#ppl').innerHTML=!people?'<div class="sk"></div>':people.filter(p=>(p.name+' '+p.username).toLowerCase().includes(q)).map(p=>{const o=openE==p.id;return`<button class="p ${o?'open':''}" style="--c:${C[p.hue]};grid-template-columns:48px minmax(0,1fr) auto" data-pe="${p.id}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">Игр: ${p.games}${p.miss?`, неявок: ${p.miss}`:''}${p.dm?'':'<br>бот не открыт'}</span></div><span class="st">${p.admin?'админ':''}</span></button>${o?`<div class="pa" style="padding-left:60px">${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${S.user.owner&&p.id!=S.user.id?`<button class="mini" id="ro" data-x="${p.id}">${p.admin?'Снять админа':'Сделать админом'}</button>`:''}</div>`:''}`}).join('')||empty('Никого не нашли')}
 function locs(){const f=l=>`<form class="ask ok" data-lf="${l?.id||0}"><input name="name" required maxlength="40" placeholder="Название" value="${esc(l?.name)}"><input name="addr" maxlength="80" placeholder="Адрес" value="${esc(l?.addr)}"><input name="map" type="url" maxlength="400" placeholder="Ссылка на Google Maps" value="${esc(l?.map)}"><button class="play">${l?'Сохранить':'Добавить локацию'}</button></form>`;
  if($('#ll').contains(document.activeElement)&&document.activeElement.matches('input'))return;
  $('#ll').innerHTML=S.locs.map(l=>editL==l.id?f(l):`<div class="set">${ic('map-pin')}<button style="flex:1;padding:10px 0" data-le="${l.id}"><b style="font-weight:620">${esc(l.name)}</b><br><span class="mut" style="font-weight:450">${esc(l.addr)}</span></button><button role="switch" aria-label="Показывать" aria-checked="${!!l.active}" data-ls="${l.id}" style="padding:8px 0"><i class="sw" style="display:block"></i></button></div>`).join('')+(editL===null?`<h2>Новая локация</h2>${f()}`:'')}
@@ -133,7 +143,7 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(c('.back'))goBack(e);
  else if(c('#bb'))openBox(e);
  else if(c('#toast'))$('#toast').classList.remove('on');
- else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new')blank();if(v=='seek')Q={days:new Set(),parts:new Set(),loc:0,level:''};if(v=='news')openN.clear();if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new')$('#nd').scrollLeft=0}
+ else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new')blank();if(v=='seek')Q={days:new Set(),parts:new Set(),loc:0,level:''};if(v=='news')openN.clear();if(v=='staff'){staff=null;api('admin/staff').then(x=>{staff=x;render()}).catch(oops)}if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new')$('#nd').scrollLeft=0}
  else if(x=c('#no')){if(arm(x))leave()}
  else if(x=c('#go')){if(view=='new')save(e);else if(view=='seek')sendSeek(e);else if(!cur?.open)return;else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
  else if(c('#adm')){adm=!adm;openE=repl=null;tap();render()}
@@ -166,17 +176,20 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
   else if(p=='locs'){loc=+k;render();ev+=120;ex=.5}
   else{if(p=='nl')F.loc=+k;if(p=='nd')F.day=k;if(p=='nt')F.h=k;if(p=='na')F.ask=+k;if(p=='nr')F.auto=+k;form()}}
  else if(x=c('[data-pe]')){const i=+x.dataset.pe;openE=openE==i?null:i;ppl()}
+ else if(x=c('#sr')){if(arm(x,'Точно снять?')){try{await api(`admin/people/${x.dataset.x}/admin`,'POST');staff=await api('admin/staff');render();say('Больше не админ')}catch(y){oops(y)}}}
+ else if(x=c('#si')){if(arm(x,'Точно?')){try{staff=await api('admin/staff/'+x.dataset.x,'DELETE');render()}catch(y){oops(y)}}}
  else if(x=c('#ro')){if(arm(x,'Точно?')){try{people=await api(`admin/people/${x.dataset.x}/admin`,'POST');ppl()}catch(y){oops(y)}}}
  else if(x=c('[data-le]')){editL=+x.dataset.le;locs()}
  else if(x=c('[data-ls]')){const l=S.locs.find(l=>l.id==x.dataset.ls);tap();x.setAttribute('aria-checked',!l.active);try{await api('admin/locs/'+l.id,'PUT',{name:l.name,addr:l.addr,map:l.map,active:!l.active});await load()}catch(y){oops(y)}}});
 app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;const f=e.target;document.activeElement?.blur();try{
+ if(f.id=='sa'){const n=staff?.admins.length;staff=await api('admin/staff','POST',{username:$('#sn').value});f.reset();tap('success');render();say(staff.admins.length>n?'Админ добавлен, бот ему написал':'Записал. Станет админом, когда откроет бота')}
  if(f.id=='gf'){cur=full(await api(`admin/games/${cur.id}/guest`,'POST',{name:$('#gn').value}));render();scene('game')}
  if(f.dataset.lf!=null){const d=Object.fromEntries(new FormData(f)),id=+f.dataset.lf,l=S.locs.find(l=>l.id==id);await api('admin/locs'+(id?'/'+id:''),id?'PUT':'POST',{...d,active:l?!!l.active:true});editL=null;await load();say('Сохранено')}}catch(x){oops(x)}busy=false});
 app.addEventListener('change',e=>{if(e.target.id=='nti'&&e.target.value){F.h=e.target.value;form()}});
 app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='ti')F.title=e.target.value});
 /* fresh data while the screen is open; a new release reloads the page by itself */
 const typing=()=>document.activeElement?.matches?.('input,textarea')||armed;
-setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news'].includes(view))refresh()},8000);
+setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news','staff'].includes(view))refresh()},8000);
 document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs'].includes(view))refresh()});
 
 /* the sheet scrolled under the phone's status bar: keep clock and Telegram buttons readable */

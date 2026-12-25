@@ -87,12 +87,15 @@ class Bot:
         un, lc = f.get("username", "") or "", (f.get("language_code") or "")[:2]
         lang = "ru" if lc in ("ru", "uk", "be", "kk") else "sr" if lc in ("sr", "hr", "bs") else "en" if lc else "ru"
         own = int(un.lower() in self.owners if un else 0)
+        inv = bool(un and self.d.x("delete from invites where username=?", un.lower()).rowcount)
         self.d.x("insert into users(id,name,username,photo,lang,admin,created) values(?,?,?,?,?,?,?) "
                  "on conflict(id) do update set name=excluded.name,username=excluded.username,"
                  "photo=case when excluded.photo!='' then excluded.photo else photo end,lang=case when ? then excluded.lang else lang end,admin=max(admin,excluded.admin)",
-                 f["id"], name, un, f.get("photo_url", "") or "", lang, own, self.c.now(), bool(lc))
+                 f["id"], name, un, f.get("photo_url", "") or "", lang, int(own or inv), self.c.now(), bool(lc))
         if dm is not None:
             self.d.x("update users set dm=? where id=?", dm, f["id"])
+        if inv:
+            self.c.say(f["id"], "made", [[["b_open", "open:0"]]])
         return self.d.one("select * from users where id=?", f["id"])
 
     # ---------- updates

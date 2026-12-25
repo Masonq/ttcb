@@ -10,10 +10,27 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
+from PIL import Image
 
 log = logging.getLogger("ttcb.news")
 VOID = {"br", "img", "hr", "input", "source", "meta", "link", "path"}
 SEP = re.compile(r"\n[^\w\n]*(?:↔\ufe0f?[ ]*){2,}[^\w\n]*(?=\n|$)|\n[ ]*[-—–_=]{3,}[ ]*(?=\n|$)")
+
+
+EMO = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2300-\u23FF\u2B00-\u2BFF\u2190-\u21FF\u203C\u2049\u3030\u303D\u3297\u3299\u20E3\uFE0F\u200D\U000E0020-\U000E007F]")
+
+
+def tidy(s):
+    """No emoji in the app. Medals and keycaps that number a list become plain numbers."""
+    for a, b in (("🥇", "1. "), ("🥈", "2. "), ("🥉", "3. ")):
+        s = s.replace(a, b)
+    s = re.sub("([0-9])\uFE0F?\u20E3", r"\1. ", s)
+    s = EMO.sub("", s)
+    s = re.sub("(\x02[^\x03]*\x03)([ ]+)", r"\2\1", s)          # a space inside a link goes outside
+    s = re.sub("([ ]+)\x04", "\x04\\1", s)
+    s = re.sub("\x02[^\x03]*\x03\x04", "", s)                  # a link that was only an emoji
+    s = "\n".join(re.sub(" {2,}", " ", x).strip() for x in s.split("\n"))
+    return re.sub("\n{3,}", "\n\n", s).strip()
 
 
 class Post(HTMLParser):
@@ -95,6 +112,7 @@ class News:
     def __init__(self, db, folder, channel):
         self.d, self.dir, self.ch = db, Path(folder), channel
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.sizes = {}
         self.h = httpx.AsyncClient(timeout=25, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (TTCB club app)"})
 
     async def photo(self, url, name):
@@ -108,6 +126,15 @@ class News:
                 return None
             f.write_bytes(r.content)
         return name
+
+    def size(self, name):
+        if name not in self.sizes:
+            try:
+                with Image.open(self.dir / name) as im:
+                    self.sizes[name] = im.size
+            except OSError:
+                return None
+        return self.sizes[name]
 
     async def pull(self, pages=1):
         before = ""
@@ -140,5 +167,5 @@ class News:
         out = []
         for r in self.d.all("select * from news order by id desc limit ?", n):
             ru, en = split(r["text"])
-            out.append({"id": r["id"], "ts": r["ts"], "text": ru if lang == "ru" else en, "photos": json.loads(r["photos"]), "video": r["video"], "url": f"https://t.me/{self.ch}/{r['id']}"})
+            out.append({"id": r["id"], "ts": r["ts"], "text": tidy(ru if lang == "ru" else en), "photos": [[x, *z] for x in json.loads(r["photos"]) if (z := self.size(x))], "video": r["video"], "url": f"https://t.me/{self.ch}/{r['id']}"})
         return out

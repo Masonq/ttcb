@@ -30,6 +30,7 @@ create table if not exists outbox(
   id integer primary key, user integer not null, text text not null, kb text default '', created real,
   sent integer default 0, tries integer default 0, admin integer default 0, entry integer, html text default '', card text default '');
 create index if not exists out_pending on outbox(sent,id);
+create table if not exists invites(username text primary key, created real);
 create table if not exists kv(k text primary key, v text);
 """
 
