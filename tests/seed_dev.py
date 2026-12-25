@@ -35,3 +35,7 @@ from app.news import News
 asyncio.run(News(d, "data/news", "ttc_belgrade").pull(2))
 from app.club import Club
 asyncio.run(Club(d, "https://ttcb.up.railway.app").pull())
+import math
+pid = next(x["id"] for x in Club(d, "").get()["players"] if x["rank"] == 12)
+for i in range(24): d.x("insert or ignore into ratings values(?,?,?,?)", pid, (datetime.now(TZ) - timedelta(days=24 - i)).strftime("%Y-%m-%d"), 240 + round(12 * math.sin(i / 3) + i), 14)
+d.x("update users set club=? where id=10", pid)

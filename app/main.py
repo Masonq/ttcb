@@ -19,8 +19,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import cards
 from .bot import Bot
 from .club import Club
+from .play import Play
 from .core import Core, Err
 from .db import DB
 from .news import News
@@ -41,6 +43,7 @@ core = Core(DB(os.getenv("TTCB_DB", str(ROOT / "data" / "ttcb.db"))))
 d = core.d
 news = News(d, os.getenv("TTCB_NEWS", str(ROOT / "data" / "news")), os.getenv("CHANNEL", "ttc_belgrade"))
 club = Club(d, os.getenv("CLUB_SITE", "https://ttcb.up.railway.app"))
+play = Play(core, club)
 bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip("/"), OWNERS)
 
 
@@ -121,9 +124,9 @@ GQ = "select g.*,l.name loc_name,l.address loc_addr,l.map loc_map from games g j
 
 
 def person(e, u):
-    p = {"id": e["id"], "name": e["name"], "photo": e["photo"], "ts": e["ts"], "confirm": e["confirm"], "offer": bool(e["offer"]), "me": e["user"] == u["id"], "hue": e["user"] % 6}
+    p = {"id": e["id"], "name": e["name"], "photo": e["photo"], "ts": e["ts"], "confirm": e["confirm"], "offer": bool(e["offer"]), "me": e["user"] == u["id"], "hue": e["user"] % 6, "guest": e["user"] < 0}
     if u["admin"]:
-        p |= {"paid": e["paid"], "came": e["came"], "late": e["late"], "username": e["username"], "dm": e["dm"], "guest": e["user"] < 0}
+        p |= {"paid": e["paid"], "came": e["came"], "late": e["late"], "username": e["username"], "dm": e["dm"]}
     return p
 
 
@@ -134,29 +137,28 @@ def match(m, uid):
     """The reader's own match is always shown from their side."""
     l, r = ("b", "a") if m["b"] == uid else ("a", "b")
     side = lambda k: {"name": m[k + "n"], "photo": m[k + "p"], "hue": m[k] % 6, "me": m[k] == uid, "s": m["s" + k]}
-    return {"id": m["id"], "game": m["game"], "start": m["start"], "a": side(l), "b": side(r), "flip": l == "b", "state": m["state"], "ask": m["turn"] == uid, "mine": m["by"] == uid and not m["round"], "until": m["until"]}
+    return {"id": m["id"], "l": l, "game": m["game"], "start": m["start"], "a": side(l), "b": side(r), "flip": l == "b", "state": m["state"], "ask": m["turn"] == uid, "mine": m["by"] == uid and not m["round"], "until": m["until"]}
 
 
-def record(uid):
-    r = d.one("select count(*) n,coalesce(sum((a=? and sa>sb) or (b=? and sb>sa)),0) w from matches where state='ok' and ? in (a,b)", uid, uid, uid)
-    return {"won": r["w"], "lost": r["n"] - r["w"]}
+def table_plan(g, uid):
+    """The current round: who plays whom and at which table, and who rests."""
+    rs = d.all("select r.*,x.name an,x.photo ap,y.name bn,y.photo bp from rounds r join users x on x.id=r.a join users y on y.id=r.b where r.game=? and r.n=(select max(n) from rounds where game=?) order by r.tbl", g["id"], g["id"])
+    if not rs or core.now() >= g["end"]:
+        return None
+    ids = {e["user"]: e["id"] for e in core.people(g["id"], "main")}
+
+    def side(r, k):
+        return {"id": ids.get(r[k], 0), "name": r[k + "n"], "photo": r[k + "p"], "hue": r[k] % 6, "me": r[k] == uid}
+    busy = {u for r in rs for u in (r["a"], r["b"])}
+    rest = [e for e in core.people(g["id"], "main") if e["user"] not in busy and e["came"] != 0]
+    return {"n": rs[0]["n"], "tables": [{"t": r["tbl"], "a": side(r, "b" if r["b"] == uid else "a"), "b": side(r, "a" if r["b"] == uid else "b")} for r in rs],
+            "rest": [{"name": e["name"], "me": e["user"] == uid} for e in rest]}
 
 
 def full(gid, u):
     g = core.game(gid)
     ms = [match(m, u["id"]) for m in d.all(MQ + "where m.game=? and m.state!='off' order by m.id desc", gid)] if g["type"] == "practice" and g["start"] <= core.now() else None
-    return short(g, u["id"]) | {"matches": ms, "can": core.can_score(g),"list": [person(e, u) for e in core.people(gid, "main")], "res": [person(e, u) for e in core.people(gid, "reserve")]}
-
-
-def stats(uid):
-    rows = d.all("select g.start from entries e join games g on g.id=e.game where e.user=? and e.state='main' and g.status='done' and coalesce(e.came,1)=1", uid)
-    weeks = {int((r["start"] - 345600) // 604800) for r in rows}
-    w, n = int((core.now() - 345600) // 604800), 0
-    if w not in weeks:
-        w -= 1
-    while w in weeks:
-        n, w = n + 1, w - 1
-    return {"games": len(rows), "weeks": n}
+    return short(g, u["id"]) | {"matches": ms, "can": core.can_score(g), "deal": play.can_deal(g), "round": table_plan(g, u["id"]) if g["type"] == "practice" else None, "list": [person(e, u) for e in core.people(gid, "main")], "res": [person(e, u) for e in core.people(gid, "reserve")]}
 
 
 def seeks(u):
@@ -175,7 +177,7 @@ def seeks(u):
 async def boot(u=Depends(me)):
     now, uid = core.now(), u["id"]
     past = d.all(GQ + "join entries e on e.game=g.id where e.user=? and e.state='main' and g.status='done' order by g.start desc limit 30", uid)
-    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "remind_h", "n_new", "anim", "admin")} | stats(uid) | record(uid) | {"owner": is_owner(u)},
+    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "remind_h", "n_new", "anim", "admin")} | play.stats(uid) | play.record(uid) | {"club": play.line(uid), "awards": play.awards(uid)} | {"owner": is_owner(u)},
             "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.\"end\">? order by g.start", now)],
             "past": [short(g, uid) for g in past], "seeks": seeks(u),
             "matches": [match(m, uid) for m in d.all(MQ + "where ? in (m.a,m.b) and m.state!='off' order by (m.turn is ?) desc,m.id desc limit 40", uid, uid)],
@@ -244,6 +246,87 @@ async def drop_score(mid: int, u=Depends(admin)):
     gid = core.match(mid)["game"]
     core.drop_score(mid)
     return full(gid, u)
+
+
+class Deal(BaseModel):
+    tables: int = Field(ge=1, le=20)
+
+
+@app.post("/api/admin/games/{gid}/round")
+async def deal(gid: int, b: Deal, u=Depends(admin)):
+    play.deal(gid, b.tables)
+    return full(gid, u)
+
+
+@app.delete("/api/admin/games/{gid}/round")
+async def undo_round(gid: int, u=Depends(admin)):
+    play.undo(gid)
+    return full(gid, u)
+
+
+# ---------- the card of a player
+@app.get("/api/player/{ref}")
+async def player(ref: str, u=Depends(me)):
+    uid = play.find(ref, u["id"])
+    x = d.one("select * from users where id=?", uid)
+    ms = [match(m, uid) for m in d.all(MQ + "where ? in (m.a,m.b) and m.state='ok' order by m.id desc limit 8", uid)]
+    vs = [match(m, u["id"]) for m in d.all(MQ + "where m.state='ok' and ((m.a=? and m.b=?) or (m.a=? and m.b=?)) order by m.id desc limit 30", uid, u["id"], u["id"], uid)] if uid != u["id"] else []
+    won = sum(m["a"]["s"] > m["b"]["s"] for m in vs)
+    return {"name": x["name"], "photo": x["photo"], "hue": uid % 6, "me": uid == u["id"], "since": x["created"], **play.stats(uid), **play.record(uid), "club": play.line(uid), "awards": play.awards(uid),
+            "form": [int(m["a"]["s"] > m["b"]["s"]) for m in ms], "vs": {"won": won, "lost": len(vs) - won, "list": vs[:10]}}
+
+
+# ---------- a picture of the result for Telegram stories: the address carries a signature, so results cannot be walked through by number
+def sign(s):
+    return hmac.new((TOKEN or "dev").encode(), ("story:" + s).encode(), hashlib.sha256).hexdigest()[:24]
+
+
+@app.get("/api/story/{mid}")
+async def story(mid: int, u=Depends(me)):
+    m = core.match(mid)
+    if m["state"] != "ok" or u["id"] not in (m["a"], m["b"]):
+        raise Err("not_found")
+    s = f"{mid}{'a' if u['id'] == m['a'] else 'b'}-{u['lang'] if u['lang'] in ('ru', 'en', 'sr') else 'en'}-{m['sa']}{m['sb']}"
+    return {"url": f"/c/{s}-{sign(s)}.jpg"}
+
+
+@app.get("/c/{name}.jpg")
+async def story_pic(name: str):
+    s, _, sig = name.rpartition("-")
+    x = re.fullmatch(r"(\d+)([ab])-(ru|en|sr)-\d\d", s)
+    if not x or not hmac.compare_digest(sig, sign(s)):
+        return Response(status_code=404)
+    m = d.one("select m.*,x.name an,y.name bn,g.start,l.name place from matches m join users x on x.id=m.a join users y on y.id=m.b join games g on g.id=m.game join locations l on l.id=g.loc where m.id=? and m.state='ok'", int(x[1]))
+    if not m:
+        return Response(status_code=404)
+    p, q = ("a", "b") if x[2] == "a" else ("b", "a")
+    pic = await asyncio.to_thread(cards.paint_story, x[3], m[p + "n"], m[q + "n"], m["s" + p], m["s" + q], m["start"], m["place"], bot.name or "")
+    return Response(pic, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+class Claim(BaseModel):
+    pid: str = Field("", max_length=40)
+
+
+@app.post("/api/me/club")
+async def claim(b: Claim, u=Depends(me)):
+    play.claim(u["id"], b.pid or None)
+    return {"club": play.line(u["id"])}
+
+
+@app.get("/api/admin/cash")
+async def cash(_=Depends(admin)):
+    return play.cash()
+
+
+@app.post("/api/admin/cash/{eid}")
+async def pay(eid: int, _=Depends(admin)):
+    """One debt, or every debt of the same person."""
+    e = d.one("select user from entries where id=?", eid)
+    if not e:
+        raise Err("not_found")
+    d.x("update entries set paid=1 where user=? and state='main' and paid=0 and coalesce(came,1)=1 and game in (select id from games where status='done' and fee>0)", e["user"])
+    return play.cash()
 
 
 @app.post("/api/games/{gid}/{act}")

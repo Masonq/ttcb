@@ -146,3 +146,28 @@ def score_card(key, lang, a, b, sa, sb):
     bg, *lab = DUEL[key]
     v = (bg, lab[LANGS.index(lang) if lang in LANGS else 0], brief(a), brief(b), sa, sb)
     return hashlib.sha256(repr((VER, v)).encode()).hexdigest()[:24], lambda: paint_score(*v)
+
+
+STORY = {"ru": ("Победа", "Хорошая игра"), "en": ("Victory", "Good game"), "sr": ("Pobeda", "Dobra igra")}
+
+
+@lru_cache(12)
+def paint_story(lang, me, rival, my, his, start, place, bot):
+    """The result as a full screen picture for Telegram stories: the author on the upper drop, the winner on the bigger one."""
+    win = my > his
+    im = back("swin" if win else "slose").copy()
+    d = ImageDraw.Draw(im)
+    ink = INK if win else WHITE
+    lg, m = logo(120)
+    im.paste(lg, (90, 236), m)
+    d.text((236, 296), STORY[lang][not win], font=font(76, 720), fill=ink, anchor="lm")
+    for (x, y, r), s, n, big in (((-.06, .19, .41) if win else (-.14, .34, .26), my, me, win), ((.17, -.40, .26) if win else (.05, -.22, .41), his, rival, not win)):
+        cx, cy, rad = 540 + x * 960, 960 - y * 960, r * 960
+        col = WHITE if win and not big else INK
+        d.text((cx, cy - rad * .13), str(s), font=font(int(rad * 1.12), 760), fill=col, anchor="mm")
+        d.text((cx, cy + rad * .52), brief(n), font=fit(d, brief(n), 50 if big else 40, 660, rad * 1.45, 24), fill=col, anchor="mm")
+    d.text((90, 1668), day(lang, start), font=font(46, 640), fill=ink, anchor="lm")
+    d.text((90, 1732), place + (f", @{bot}" if bot else ""), font=font(40, 520), fill=ink, anchor="lm")
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=91, subsampling=0)
+    return b.getvalue()

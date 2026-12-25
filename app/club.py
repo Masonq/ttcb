@@ -65,6 +65,11 @@ class Club:
         p.sort(key=lambda x: (x["rank"] is None, x["rank"] or 0, -(x["rating"] or 0)))
         t = [x for x in t if x["n"] or not x["done"]]
         t.sort(key=lambda x: x["day"], reverse=True)
+        day = time.strftime("%Y-%m-%d")
+        with self.d.tx():      # one point a day: the line of the rating grows from the day the app started to look
+            for x in p:
+                if x["rating"] is not None:
+                    self.d.x("insert into ratings values(?,?,?,?) on conflict(pid,day) do update set rating=excluded.rating,rank=excluded.rank", x["id"], day, x["rating"], x["rank"])
         self.d.put("club", json.dumps({"ts": time.time(), "players": p, "tours": t}, ensure_ascii=False))
 
     async def roster(self, tid):

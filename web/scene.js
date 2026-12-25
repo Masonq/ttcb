@@ -19,6 +19,8 @@ const S={
  news:{g:'#F64A96',b:[[.44,.30,.40,W],[-.16,.44,.22,W],[-.52,.20,.12,K],[.02,.02,.10,W],[.84,-.22,.10,K]]},
  bot:{g:'#3D4899',b:[[.34,.26,.44,P],[-.30,.50,.18,W],[-.06,.12,.12,W],[.82,-.22,.12,P],[-.58,.20,.08,P]]},
  score:{g:'#3D4899',b:[[-.42,.26,.36,W],[.44,.26,.36,P],[.02,.06,.09,W],[-.84,-.16,.08,P],[.84,-.30,.10,W]]},
+ player:{g:'#3D4899',b:[[-.34,.28,.38,P],[.40,.30,.34,W],[.04,.06,.10,W],[-.86,-.10,.08,W],[.88,-.22,.10,P]]},
+ cash:{g:'#3D4899',b:[[.30,.28,.40,W],[-.34,.40,.24,O],[-.04,.06,.12,P],[-.76,.02,.08,W],[.84,-.24,.10,O]]},
  club:{g:'#171717',b:[[.06,.26,.44,P],[-.60,.10,.25,W],[.70,.04,.21,O],[-.20,.68,.08,W],[.46,.66,.07,P]]},
  tour:{g:'#3D4899',b:[[.34,.28,.42,P],[-.26,.46,.20,W],[-.02,.02,.11,O],[-.70,.14,.08,W],[.84,-.26,.10,W]]},
  new:{g:'#171717',b:[[.40,.30,.42,W],[-.10,.40,.17,P],[.10,.02,.12,P],[.80,-.10,.12,P],[-.42,.24,.08,W]]}};
@@ -126,6 +128,8 @@ function draw(t){if(!ok)return;const bb=[],cc=[];for(const b of B){bb.push(b.x,b
  const idle=gp>=1&&performance.now()-moving>900,top=idle?Math.min(cv.height,Math.ceil(HH*q*zoom)):cv.height;gl.enable(gl.SCISSOR_TEST);gl.scissor(0,cv.height-top,cv.width,top);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.hh,HH*q*zoom);gl.uniform1f(U.t,t);gl.uniform1f(U.gp,gp);gl.uniform1f(U.wob,wob);gl.uniform3fv(U.g0,g0);gl.uniform3fv(U.g1,g1);gl.uniform2fv(U.gc,gc);gl.uniform4fv(U.b,bb);gl.uniform3fv(U.c,cc);gl.drawArrays(gl.TRIANGLES,0,3)}
 function drip(){const b=B[0];Object.assign(drop,{x:b.x-.12,y:b.y-b.r*.55,r:.115,vy:.05,c:[...b.c],on:1,mode:0})}
 function rain(){Object.assign(drop,{x:B[0].x,y:1.35,r:.13,vy:-.6,c:[...B[0].c],on:1,mode:1})}
+/* the lean of the phone, -1..1 on both axes: the liquid runs to the lower side */
+let lean=[0,0];
 let revived=0,last=0,next=2.2,slow=0,fr=0,before=0,before_q=0,fixed=0;
 /* without motion the picture is redrawn only when something in it has changed */
 let loop=false;
@@ -142,6 +146,7 @@ function tick(ms){if(calm){loop=false;return}requestAnimationFrame(tick);if(docu
  gp=Math.min(1,gp+Math.min(.1,raw||.016)*1.25);wv+=((.012-wob)*60-wv*5)*dt;wob=Math.max(0,Math.min(.05,wob+wv*dt*.35));
  B.forEach((b,i)=>{const T=b.T;let x=T[0]+.035*Math.sin(t*.7+b.ph),y=T[1]+.045*Math.sin(t*.9+b.ph*2);
   if(ptr&&ptr.i===i){x=ptr[0]+ptr.dx;y=ptr[1]+ptr.dy}else if(ptr&&ptr.i<0&&(i==1||i==2)){x=ptr[0]+(i-1.5)*.16;y=ptr[1]+.05}
+  if(!ptr){x+=lean[0]*(.10+.16*(1-Math.min(1,b.r*2)));y-=lean[1]*(.07+.12*(1-Math.min(1,b.r*2)))}
   const k=i?46:34,z=i?6.5:5.2;b.vx+=((x-b.x)*k-b.vx*z)*dt;b.vy+=((y-b.y)*k-b.vy*z)*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.r+=(T[2]-b.r)*Math.min(1,dt*5);b.c=b.c.map((c,j)=>c+(T[3][j]-c)*Math.min(1,dt*7))});
  if(drop.on){drop.vy-=(drop.mode?3.4:drop.y>B[0].y-B[0].r-.16?.9:5.2)*dt;drop.y+=drop.vy*dt;
   if(drop.mode&&drop.y<B[0].y+.1){drop.on=0;drop.r=0;drop.y=9;B[0].vy-=2.6;B[0].r+=.06;wv+=1.6}
