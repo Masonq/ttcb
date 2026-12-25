@@ -25,3 +25,6 @@ for u in (10, 11, 13, 15, 16): c.confirm(c.mine(a, u)["id"], u)
 for u, x, w in ((10, "Хочу поиграть в среду вечером, bgSpin 2 или рядом.", "ср, после 18:00"), (17, "Ищу спокойного партнёра, тренирую подачу.", ""), (1, "Свободен по утрам, до трёх побед", "пн")):
     d.x("insert into seeks(user,text,whenx,created) values(?,?,?,?)", u, x, w, now[0])
 print("game", a)
+import asyncio
+from app.news import News
+asyncio.run(News(d, "data/news", "ttc_belgrade").pull(2))

@@ -1,6 +1,6 @@
 import hashlib, hmac, json, os, time
 from urllib.parse import urlencode
-os.environ.update(TTCB_DEV="1", TTCB_DB=":memory:", OWNERS="boss"); os.environ.pop("BOT_TOKEN", None)
+os.environ.update(TTCB_DEV="1", TTCB_DB=":memory:", TTCB_NEWS="/tmp/ttcb-news-test", OWNERS="boss"); os.environ.pop("BOT_TOKEN", None)
 import pytest
 from fastapi.testclient import TestClient
 from app import main as m
@@ -49,7 +49,9 @@ def test_flow(c):
     assert c.post(f"/api/admin/games/{i}/guest", json={"name": "Гость"}, headers=ADM).json()["r"] == 1
     assert "Админ передал" in c.get("/api/inbox", headers=H(2)).json()[0]["text"]
     assert c.get("/api/boot", headers=H(2)).json()["unread"] == 0
-    s = c.post("/api/seeks", json={"text": "Поиграем"}, headers=H(2)).json()[0]; assert s["mine"]
+    s = c.post("/api/seeks", json={"text": "Поиграем", "days": ["2099-01-02", "2099-01-01"], "parts": ["e"], "level": "2", "loc": 1}, headers=H(2)).json()[0]; assert s["mine"] and s["days"][0] == "2099-01-01" and s["loc"] == "bgSpin 2"
+    assert len(c.post("/api/seeks", json={"days": ["2020-01-01"]}, headers=H(2)).json()) == 1
+    assert c.post("/api/seeks", json={"level": "9"}, headers=H(2)).status_code == 422
     s = c.post(f"/api/seeks/{s['id']}/reply", headers=H(3, "third")).json()[0]; assert s["said"]
     assert "U3" in c.get("/api/inbox", headers=H(2)).json()[0]["text"]
     assert c.post("/api/admin/people/2/admin", headers=ADM).status_code == 200

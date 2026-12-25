@@ -7,7 +7,9 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
+from typing import Literal
 from urllib.parse import parse_qsl
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -18,7 +20,8 @@ from pydantic import BaseModel, Field
 from .bot import Bot
 from .core import Core, Err
 from .db import DB
-from .texts import LANGS
+from .news import News
+from .texts import LANGS, loc
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)   # its request log would print the token
@@ -33,6 +36,7 @@ if not TOKEN and not DEV:
 
 core = Core(DB(os.getenv("TTCB_DB", str(ROOT / "data" / "ttcb.db"))))
 d = core.d
+news = News(d, os.getenv("TTCB_NEWS", str(ROOT / "data" / "news")), os.getenv("CHANNEL", "ttc_belgrade"))
 bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip("/"), OWNERS)
 
 
@@ -40,7 +44,7 @@ bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip(
 async def life(_):
     jobs = [asyncio.create_task(bot.clock())]
     if TOKEN:
-        jobs += [asyncio.create_task(x()) for x in (bot.poll, bot.deliver, bot.posts)]
+        jobs += [asyncio.create_task(x()) for x in (bot.poll, bot.deliver, bot.posts, news.run)]
     yield
     for j in jobs:
         j.cancel()
@@ -126,10 +130,13 @@ def stats(uid):
 
 
 def seeks(u):
-    out = []
-    for s in d.all("select s.*,u.name,u.username,u.photo from seeks s join users u on u.id=s.user where s.active=1 and s.created>? order by s.id desc limit 60", core.now() - 14 * 86400):
+    out, today = [], loc(core.now()).date().isoformat()
+    for s in d.all("select s.*,u.name,u.username,u.photo,l.name loc_name from seeks s join users u on u.id=s.user left join locations l on l.id=s.loc where s.active=1 and s.created>? order by s.id desc limit 60", core.now() - 14 * 86400):
+        days = [x for x in s["days"].split(",") if x >= today]
+        if s["days"] and not days:      # every chosen day has passed
+            continue
         said = d.val("select 1 from replies where seek=? and user=?", s["id"], u["id"])
-        out.append({"id": s["id"], "name": s["name"], "photo": s["photo"], "text": s["text"], "when": s["whenx"], "created": s["created"], "mine": s["user"] == u["id"], "hue": s["user"] % 6,
+        out.append({"id": s["id"], "name": s["name"], "photo": s["photo"], "text": s["text"], "when": s["whenx"], "days": days, "parts": s["parts"], "level": s["level"], "loc": s["loc_name"] or "", "created": s["created"], "mine": s["user"] == u["id"], "hue": s["user"] % 6,
                     "said": bool(said), "username": s["username"] if said else "", "n": d.val("select count(*) from replies where seek=?", s["id"])})
     return out
 
@@ -142,6 +149,7 @@ async def boot(u=Depends(me)):
             "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.start>? order by g.start", now)],
             "past": [short(g, uid) for g in past], "seeks": seeks(u),
             "locs": [dict(x) for x in d.all("select id,name,address addr,map,active from locations order by sort,id") if x["active"] or u["admin"]],
+            "news": news.list(u["lang"]),
             "unread": d.val("select count(*) from outbox where user=? and created>?", uid, u["seen"]),
             "chat": bool(d.get("chat")) if u["admin"] else None}
 
@@ -202,15 +210,21 @@ async def inbox(u=Depends(me)):
 
 # ---------- looking for a partner
 class Seek(BaseModel):
-    text: str = Field(min_length=3, max_length=300)
-    when: str = Field("", max_length=60)
+    text: str = Field("", max_length=300)
+    days: list[date] = Field([], max_length=14)
+    parts: list[Literal["m", "d", "e"]] = Field([], max_length=3)
+    level: Literal["", "1", "2", "3"] = ""
+    loc: int | None = None
 
 
 @app.post("/api/seeks")
 async def add_seek(b: Seek, u=Depends(me)):
     if d.val("select count(*) from seeks where user=? and active=1 and created>?", u["id"], core.now() - 14 * 86400) >= 3:
         raise Err("too_many")
-    d.x("insert into seeks(user,text,whenx,created) values(?,?,?,?)", u["id"], b.text.strip(), b.when.strip(), core.now())
+    if b.loc and not d.val("select 1 from locations where id=? and active=1", b.loc):
+        raise Err("not_found")
+    d.x("insert into seeks(user,text,days,parts,level,loc,created) values(?,?,?,?,?,?,?)", u["id"], b.text.strip(),
+        ",".join(sorted({x.isoformat() for x in b.days})), "".join(x for x in "mde" if x in b.parts), b.level, b.loc, core.now())
     return seeks(u)
 
 
@@ -229,7 +243,7 @@ async def reply(sid: int, u=Depends(me)):
         with d.tx():
             d.x("insert into replies values(?,?)", sid, u["id"])
             kb = [[["b_write", f"url:https://t.me/{u['username']}"]]] if u["username"] else None
-            core.say(s["user"], "seek", kb, who=u["name"], x=s["text"][:120])
+            core.say(s["user"], "seek" if s["text"] else "seek0", kb, who=u["name"], **({"x": s["text"][:120]} if s["text"] else {}))
     return seeks(u)
 
 
@@ -372,4 +386,5 @@ class Assets(StaticFiles):
         return r
 
 
+app.mount("/n", Assets(directory=news.dir), name="n")
 app.mount("/s", Assets(directory=WEB), name="s")

@@ -3,7 +3,7 @@
 const tg=self.Telegram?.WebApp,TG=!!tg?.initData,app=$('#app'),V=document.body.dataset.v;
 const ic=n=>`<svg class="i"><use href="#${n}"/></svg>`,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const C=['#ffb3d3','#c9cff5','#ffd2a8','#e3dde0','#f7a1c5','#aeb8f0'],TABS=['games','pals','mine','me'];
-let S=null,loc=0,stack=[],adm=false,openE=null,repl=null,busy=false,inbox=null,people=null,editL=null,tm;
+let S=null,loc=0,stack=[],adm=false,openE=null,repl=null,busy=false,inbox=null,people=null,Q=null,openN=new Set(),editL=null,tm;
 
 /* ---------- server */
 async function api(path,method='GET',body){
@@ -26,13 +26,13 @@ function say(s){const x=$('#toast');x.textContent=s;x.classList.add('on');clearT
 let armed=null;function arm(b,txt){if(armed==b.id+b.dataset.x){armed=null;return true}armed=b.id+b.dataset.x;b.textContent=txt||t('sure');tap('medium');setTimeout(()=>{if(armed==b.id+b.dataset.x){armed=null;if(b.isConnected)render()}},3000);return false}
 const tag=g=>{const m=g.me;return m?m.state=='main'?m.confirm=='wait'?t('coming'):t('youin'):t('yourres',{n:m.pos}):''};
 const chip=(k,s,on)=>`<button class="chip" data-k="${k}" aria-pressed="${!!on}">${s}</button>`,sw=(k,i,s,on)=>`<button class="set" role="switch" data-sw="${k}" aria-checked="${!!on}">${ic(i)}<span>${s}</span><i class="sw"></i></button>`;
-function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[data-i]').forEach(x=>x.textContent=t(x.dataset.i));$('#st').placeholder=t('seekph');$('#sw').placeholder=t('whenph');
+function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[data-i]').forEach(x=>x.textContent=t(x.dataset.i));$('#kt').placeholder=t('cmtph');
  $('#bb').ariaLabel=t('bot');$$('.back').forEach(b=>b.ariaLabel=t('back'));$$('#tabs button').forEach((b,i)=>b.ariaLabel=t(TABS[i]=='me'?'plays':TABS[i]))}
 
 /* ---------- navigation */
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];
  const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));el.scrollTop=0;
- const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',v=='game'||v=='new');
+ const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',v=='game'||v=='new'||v=='seek');
  if(tab>=0){tt=37+74*tab;if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
  if(TG)stack.length?tg.BackButton.show():tg.BackButton.hide();
  render();const p=e&&e.clientX!=null&&e.detail?at(e):[0,-1];scene({people:'me',locs:'pals'}[v]||v,p);ex=.5;ev=calm?0:-170;edge()}
@@ -48,14 +48,14 @@ const empty=s=>`<p class="mut" style="padding:30px 12px;text-align:center;font-s
 function render(){if(!S)return;
  $('#bn').textContent=S.unread||'';
  if(view=='games'){const L=S.locs.filter(l=>l.active),sl=$('#locs').scrollLeft;$('#locs').innerHTML=chip(0,t('all'),!loc)+L.map(l=>chip(l.id,esc(l.name),loc==l.id)).join('');$('#locs').scrollLeft=sl;
-  const l=S.games.filter(g=>g.open&&(!loc||g.loc.id==loc));$('#list').innerHTML=l.length?hero(l[0])+l.slice(1).map(row).join(''):empty(t('nogames'))}
- if(view=='pals')$('#pals').innerHTML=S.seeks.map(p=>`<div class="post"><div class="bt"><div class="who" style="--c:${C[p.hue]}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><br><span class="mut">${esc(p.when||dshort(p.created))}</span></div></div></div><p>${esc(p.text)}</p>${p.mine?`<div class="bt"><span class="mut">${t('repl',{n:p.n})}</span><button class="mini" style="background:var(--sheet)" id="ds" data-x="${p.id}">${t('del')}</button></div>`:p.said?p.username?`<button class="play ok" data-w="${esc(p.username)}">${t('write')}</button>`:`<div class="play ok wa">${t('told')}</div>`:`<button class="play" data-p="${p.id}">${t('play')}</button>`}</div>`).join('')||empty(t('noseek'));
+  const l=S.games.filter(g=>g.open&&(!loc||g.loc.id==loc));const ns=$('.nw')?.scrollLeft||0;$('#list').innerHTML=(l.length?hero(l[0]):empty(t('nogames')))+strip()+l.slice(1).map(row).join('');if(ns)$('.nw').scrollLeft=ns}
+ if(view=='pals')$('#pals').innerHTML=`<button class="next" data-n="seek" style="margin-bottom:0"><span class="bt"><span><b style="font-size:24px;display:block;line-height:1.2">${t('mkseek')}</b><span style="display:block;margin-top:6px">${t('mkseeks')}</span></span><span class="plus">${ic('plus')}</span></span></button><h2>${t('others')}</h2>`+(S.seeks.map(p=>`<div class="post"><div class="bt"><div class="who" style="--c:${C[p.hue]}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><br><span class="mut">${p.level?t('l'+p.level):dshort(p.created)}</span></div></div></div><div class="wrap tags">${tags(p)}</div>${p.text?`<p>${esc(p.text)}</p>`:'<p></p>'}${p.mine?`<div class="bt"><span class="mut">${t('repl',{n:p.n})}</span><button class="mini" style="background:var(--sheet)" id="ds" data-x="${p.id}">${t('del')}</button></div>`:p.said?p.username?`<button class="play ok" data-w="${esc(p.username)}">${t('write')}</button>`:`<div class="play ok wa">${t('told')}</div>`:`<button class="play" data-p="${p.id}">${t('play')}</button>`}</div>`).join('')||empty(t('noseek')));
  if(view=='mine'){const m=S.games.filter(g=>g.me&&g.open);$('#mc').textContent=m.length?t('ahead',{n:m.length}):t('nothing');
   $('#mine').innerHTML=(m.map(row).join('')||`<button class="next" data-v="games"><span class="bt"><b style="font-size:20px">${t('pick')}</b>${ic('chevron-right')}</span></button>`)+(S.past.length?`<h2>${t('played')}</h2>`+S.past.map(row).join(''):'')}
  if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);
   $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${t('gplayed')}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('lang')}</h2><div class="wrap" id="lg">${chip('ru','Русский',lang=='ru')+chip('en','English',lang=='en')+chip('sr','Srpski',lang=='sr')}</div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)+sw('n_new','calendar-event',t('n2'),u.n_new)}`+
   (u.admin?`<h2>Для админа</h2>${S.chat?'':`<div class="hint">Чтобы игры сами появлялись в чате клуба, добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите в чате <b>/here</b></div>`}<button class="next" data-n="new" style="margin:10px 0 6px"><span class="bt"><b style="font-size:20px">Создать игру</b>${ic('plus')}</span></button><button class="set" data-n="people">${ic('users')}<span>Игроки</span>${ic('chevron-right')}</button><button class="set" data-n="locs">${ic('map-pin')}<span>Локации</span>${ic('chevron-right')}</button>`:'')}
- if(view=='game'&&cur)game();if(view=='new')form();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
+ if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo')}
 function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='wait',dl=hm(g.deadline);
  $('#gt').textContent=hm(g.start);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
@@ -74,6 +74,20 @@ function rowA(p,i,g){const st=!g.live?'':p.late?'late':p.confirm=='yes'?'yes':p.
  (o?`<div class="pa">${g.open?`<button class="mini ${repl==p.id?'go':''}" data-d="repl" data-id="${p.id}">Заменить</button>`:''}${g.open&&g.live&&p.confirm!='yes'?`<button class="mini" data-d="confirm" data-id="${p.id}">Придёт</button>`:''}${g.p?`<button class="mini ${p.paid?'go':''}" data-d="paid" data-id="${p.id}">Оплачено</button>`:''}${!g.open?`<button class="mini ${p.came===0?'go':''}" data-d="came" data-id="${p.id}">Не пришёл</button>`:''}${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${g.open?`<button class="mini" id="rm" data-x="${p.id}">Убрать</button>`:''}</div>`:'')}
 function cta(){const g=cur,m=g.me,b=$('#go'),duo=!!(g.open&&m?.state=='main'&&m.confirm=='wait');$('#cta').classList.toggle('duo',duo);b.disabled=!g.open;$('#no').textContent=t('no');
  const f=free(g)&&!g.r;b.className=!g.open||duo?'':m?'in':f?'':'wait';b.textContent=!g.open?t('closed'):duo?t('yes'):m?m.state=='main'?t('cancel'):t('exit',{n:m.pos}):f?t('join'):t('joinres')}
+
+/* ---------- partner request */
+const tags=p=>[...p.days.map(d=>{const s=zoned(d,'12:00');return rel(s)||cap(wd(s))+' '+dnum(s)}),...(p.days.length?[]:[p.when?esc(p.when):t('anyday')]),...[...p.parts].map(x=>t('p'+x)),...(p.loc?[esc(p.loc)]:[])].map(x=>`<span class="tg_">${x}</span>`).join('');
+function seekForm(){const sl=$('#kd').scrollLeft;$('#kd').innerHTML=chip('',t('anyday'),!Q.days.size)+dl_().slice(0,14).map(d=>{const s=zoned(d,'12:00');return chip(d,rel(s)||cap(wd(s))+' '+dnum(s),Q.days.has(d))}).join('');$('#kd').scrollLeft=sl;
+ $('#kp').innerHTML=['m','d','e'].map(x=>chip(x,t('p'+x),Q.parts.has(x))).join('');$('#kl').innerHTML=chip('',t('anyloc'),!Q.loc)+S.locs.filter(l=>l.active).map(l=>chip(l.id,esc(l.name),Q.loc==l.id)).join('');$('#kv').innerHTML=[1,2,3].map(x=>chip(x,t('l'+x),Q.level==x)).join('');
+ const b=$('#go');b.className='';b.disabled=false;b.textContent=t('pubseek')}
+async function sendSeek(e){busy=true;try{S.seeks=await api('seeks','POST',{text:$('#kt').value,days:[...Q.days],parts:[...Q.parts],level:Q.level,loc:Q.loc||null});S.raw='';tap('success');$('#kt').value='';stack=[];goTo('pals',e);$('.post')?.classList.add('new');say(t('t_seek'))}catch(x){oops(x)}busy=false}
+
+/* ---------- club news */
+const EMO=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f]/gu,plain=s=>s.replace(/\x02.*?\x03|\x04/g,''),head_=s=>plain(s).split('\n').map(x=>x.replace(EMO,'').trim()).find(Boolean)||'TTCB';
+const rich=s=>s.split(/(\x02.*?\x03[^]*?\x04)/).map(x=>{const m=x.match(/^\x02(https?:.*?)\x03([^]*)\x04$/);return m?`<a href="${esc(m[1])}" target="_blank" rel="noopener">${esc(m[2])}</a>`:esc(x)}).join('');
+const pic=(n,i=0)=>n.photos[i]?`<img alt="" loading="lazy" src="/n/${esc(n.photos[i])}">`:'<span class="ball"></span>';
+const strip=()=>S.news.length?`<div class="h" style="margin-top:22px"><h2>${t('news')}</h2><button class="mini" data-n="news">${t('allnews')}</button></div><div class="nw">${S.news.slice(0,8).map(n=>`<button class="nc" data-nw="${n.id}"><span class="np">${pic(n)}</span><b>${esc(head_(n.text))}</b><small>${dshort(n.ts)}</small></button>`).join('')}</div>`:'';
+function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).length>260,o=openN.has(n.id)||!long;return`<article class="post art" id="n${n.id}">${n.photos.length?`<div class="ph ${n.photos.length>1?'many':''}">${n.photos.map((_,i)=>pic(n,i)).join('')}</div>`:''}<div class="tx ${o?'':'cut'}">${rich(n.text)}</div><div class="bt"><span class="mut">${when(n.ts)}</span>${o?`<button class="mini" data-u="${esc(n.url)}">${t('inch')}</button>`:`<button class="mini go" data-nm="${n.id}">${t('more')}</button>`}</div></article>`}).join('')}
 
 /* ---------- organiser screens */
 const dl_=()=>[...Array(28)].map((_,i)=>key(Date.now()/1000+i*86400));
@@ -119,9 +133,9 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(c('.back'))goBack(e);
  else if(c('#bb'))openBox(e);
  else if(c('#toast'))$('#toast').classList.remove('on');
- else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new')blank();if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new')$('#nd').scrollLeft=0}
+ else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new')blank();if(v=='seek')Q={days:new Set(),parts:new Set(),loc:0,level:''};if(v=='news')openN.clear();if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new')$('#nd').scrollLeft=0}
  else if(x=c('#no')){if(arm(x))leave()}
- else if(x=c('#go')){if(view=='new')save(e);else if(!cur?.open)return;else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
+ else if(x=c('#go')){if(view=='new')save(e);else if(view=='seek')sendSeek(e);else if(!cur?.open)return;else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
  else if(c('#adm')){adm=!adm;openE=repl=null;tap();render()}
  else if(x=c('[data-e]')){const i=+x.dataset.e;openE=openE==i?null:i;tap();render()}
  else if(x=c('[data-d]')){const i=+x.dataset.id;if(x.dataset.d=='repl'){repl=repl==i?null:i;render();if(repl){say(cur.res.length?'Теперь выберите человека из резерва':'В резерве пока никого');show($('[data-r]'),.45)}}else entry(i,{do:x.dataset.d})}
@@ -133,6 +147,9 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
   if(a=='cal'){const z=s=>new Date(s*1000).toISOString().replace(/[-:]|\.\d+/g,'');go2(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('TTCB: '+g.name)}&dates=${z(g.start)}/${z(g.start+7200)}&location=${encodeURIComponent(g.loc.name+', '+g.loc.addr+', Beograd')}`)}
   if(a=='edit'){F={id:g.id,t:g.t,title:g.title,loc:g.loc.id,day:key(g.start),h:hm(g.start),n:g.n,p:g.p,ask:g.ask,auto:g.auto,repeat:g.repeat};goTo('new',e);$('#nd [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'})}
   if(a=='guest'){x.outerHTML='<form id="gf" style="grid-column:1/-1;display:flex;gap:8px"><input class="fld" id="gn" maxlength="40" placeholder="Имя гостя" required autocomplete="off"><button class="mini pk" style="height:auto">Добавить</button></form>';$('#gn').focus()}}
+ else if(x=c('[data-nw]')){tap('light');const i=+x.dataset.nw;openN.add(i);goTo('news',e);const n=$('#n'+i),v=$('#v-news');await wait(350);v.scrollTo({top:n.offsetTop+$('#v-news .head').offsetHeight-90,behavior:calm?'auto':'smooth'})}
+ else if(x=c('[data-nm]')){openN.add(+x.dataset.nm);tap();newsList()}
+ else if(x=c('.art a')){e.preventDefault();go2(x.href)}
  else if(x=c('[data-u]'))go2(x.dataset.u);
  else if(x=c('[data-w]'))go2('https://t.me/'+x.dataset.w);
  else if(x=c('[data-yes]')){await confirm_(+x.dataset.yes)}
@@ -143,23 +160,25 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(c('#rp')){F.repeat=+!F.repeat;tap();form()}
  else if(x=c('#ty button')){F.t=[...x.parentNode.children].indexOf(x);if(!F.id){F.n=F.t?20:16;F.p=F.t?1000:500;F.h=F.t?'12:00':'19:00'}tap('light');form();wv+=.6}
  else if(x=c('button.chip')){const p=x.parentNode.id,k=x.dataset.k;tap();
-  if(p=='locs'){loc=+k;render();ev+=120;ex=.5}
-  else if(p=='lg'){lang=k;S.user.lang=k;S.raw='';words();S.games=S.games.map(norm);S.past=S.past.map(norm);render();wv+=.8;api('me','POST',{lang:k}).catch(oops)}
+  if(p=='kd'){if(!k)Q.days.clear();else Q.days.has(k)?Q.days.delete(k):Q.days.add(k);seekForm()}
+  else if(p=='kp'){Q.parts.has(k)?Q.parts.delete(k):Q.parts.add(k);seekForm()}
+  else if(p=='kl'){Q.loc=+k;seekForm()}else if(p=='kv'){Q.level=Q.level==k?'':k;seekForm()}
+  else if(p=='locs'){loc=+k;render();ev+=120;ex=.5}
+  else if(p=='lg'){lang=k;S.user.lang=k;S.raw='';words();S.games=S.games.map(norm);S.past=S.past.map(norm);render();wv+=.8;api('me','POST',{lang:k}).then(()=>load()).catch(oops)}
   else{if(p=='nl')F.loc=+k;if(p=='nd')F.day=k;if(p=='nt')F.h=k;if(p=='na')F.ask=+k;if(p=='nr')F.auto=+k;form()}}
  else if(x=c('[data-pe]')){const i=+x.dataset.pe;openE=openE==i?null:i;ppl()}
  else if(x=c('#ro')){if(arm(x,'Точно?')){try{people=await api(`admin/people/${x.dataset.x}/admin`,'POST');ppl()}catch(y){oops(y)}}}
  else if(x=c('[data-le]')){editL=+x.dataset.le;locs()}
  else if(x=c('[data-ls]')){const l=S.locs.find(l=>l.id==x.dataset.ls);tap();x.setAttribute('aria-checked',!l.active);try{await api('admin/locs/'+l.id,'PUT',{name:l.name,addr:l.addr,map:l.map,active:!l.active});await load()}catch(y){oops(y)}}});
 app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;const f=e.target;document.activeElement?.blur();try{
- if(f.id=='sf'){S.seeks=await api('seeks','POST',{text:$('#st').value,when:$('#sw').value});f.reset();tap('success');render();const n=$('.post');n&&n.classList.add('new')}
  if(f.id=='gf'){cur=full(await api(`admin/games/${cur.id}/guest`,'POST',{name:$('#gn').value}));render();scene('game')}
  if(f.dataset.lf!=null){const d=Object.fromEntries(new FormData(f)),id=+f.dataset.lf,l=S.locs.find(l=>l.id==id);await api('admin/locs'+(id?'/'+id:''),id?'PUT':'POST',{...d,active:l?!!l.active:true});editL=null;await load();say('Сохранено')}}catch(x){oops(x)}busy=false});
 app.addEventListener('change',e=>{if(e.target.id=='nti'&&e.target.value){F.h=e.target.value;form()}});
 app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='ti')F.title=e.target.value});
 /* fresh data while the screen is open; a new release reloads the page by itself */
 const typing=()=>document.activeElement?.matches?.('input,textarea')||armed;
-setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&view!='new'&&view!='locs')refresh()},8000);
-document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&view!='new'&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&view!='new')refresh()});
+setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news'].includes(view))refresh()},8000);
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs'].includes(view))refresh()});
 
 /* ---------- start */
 F={n:16,p:500};

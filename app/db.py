@@ -24,6 +24,7 @@ create unique index if not exists one_entry on entries(game,user) where state!='
 create index if not exists by_game on entries(game,state);
 create table if not exists seeks(
   id integer primary key, user integer not null, text text not null, whenx text default '', created real, active integer default 1);
+create table if not exists news(id integer primary key, ts real, text text, photos text default '[]', video integer default 0);
 create table if not exists replies(seek integer, user integer, primary key(seek,user));
 create table if not exists outbox(
   id integer primary key, user integer not null, text text not null, kb text default '', created real,
@@ -42,6 +43,12 @@ class DB:
         self.c.execute("pragma journal_mode=wal")
         self.c.execute("pragma foreign_keys=on")
         self.c.executescript(SCHEMA)
+        have = {r[1] for r in self.c.execute("pragma table_info(seeks)")}
+        for col in ("days", "parts", "level"):
+            if col not in have:
+                self.c.execute(f"alter table seeks add column {col} text default ''")
+        if "loc" not in have:
+            self.c.execute("alter table seeks add column loc integer")
         if not self.one("select 1 from locations"):
             q = "https://www.google.com/maps/search/?api=1&query="
             for i, (n, a, s, act) in enumerate([

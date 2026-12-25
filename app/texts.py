@@ -46,6 +46,7 @@ T = {
  "remind": ("Скоро игра: {g}. {addr}", "Your game is coming up: {g}. {addr}", "Uskoro igrate: {g}. {addr}"),
  "new": ("Новая игра: {g}. Мест: {n}.", "New game: {g}. Spots: {n}.", "Novi termin: {g}. Mesta: {n}."),
  "seek": ("{who} хочет с вами сыграть. Ваш пост: «{x}»", "{who} wants to play with you. Your post: “{x}”", "{who} želi da igra s vama. Vaša objava: „{x}“"),
+ "seek0": ("{who} хочет с вами сыграть. Это отклик на вашу заявку.", "{who} wants to play with you. It's a reply to your request.", "{who} želi da igra s vama. To je odgovor na vašu prijavu za partnera."),
  "a_wait": ("{g}. Подтвердили {y} из {n}. Не ответили: {who}. В резерве: {r}.", "{g}. Confirmed {y} of {n}. No answer: {who}. In reserve: {r}.",
             "{g}. Potvrdilo {y} od {n}. Bez odgovora: {who}. U rezervi: {r}."),
  "a_all": ("{g}. Все подтвердили: {y} из {n}.", "{g}. Everyone confirmed: {y} of {n}.", "{g}. Svi su potvrdili: {y} od {n}."),

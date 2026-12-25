@@ -118,3 +118,13 @@ input[type=time].chip{color:var(--tx);appearance:none;-webkit-appearance:none;bo
 .cta button:disabled{opacity:1;background:var(--card);color:var(--mut)}
 a.mini{display:inline-grid;place-items:center;text-decoration:none}
 input[type=time].chip[aria-pressed=true]{color:var(--sheet);-webkit-text-fill-color:var(--sheet)}
+
+.plus{width:56px;height:56px;border-radius:50%;background:#171717;color:#fff;display:grid;place-items:center;flex:none}
+.tags{gap:6px;margin-top:14px}.tg_{height:32px;padding:0 13px;border-radius:16px;background:var(--sheet);font-size:14px;font-weight:570;line-height:32px}.tags+p:empty{margin:14px 0 0}
+.nw{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory;scroll-padding:16px;margin:0 -16px 24px;padding:0 16px}.nw::-webkit-scrollbar{display:none}
+.nc{flex:none;width:236px;scroll-snap-align:start;transition:transform .4s var(--sp)}.nc:active{transform:scale(.97)}.np{display:block;height:133px;border-radius:26px;overflow:hidden;background:var(--indigo);position:relative}.np img{width:100%;height:100%;object-fit:cover;display:block}
+.nc:nth-child(even) .np{background:var(--pink)}.ball{position:absolute;width:92px;height:92px;border-radius:50%;right:22px;top:24px;background:radial-gradient(circle at 34% 28%,#fff,#efe8ec 55%,#c4b8c0)}
+.nc b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:630;line-height:1.28;letter-spacing:-.015em;margin:10px 4px 2px}.nc small{color:var(--mut);font-size:14px;margin:0 4px}
+.art{padding:0 0 16px;overflow:hidden}.art .bt{padding:0 16px;align-items:center!important}.art .mini:not(.go){background:var(--sheet)}.tx{padding:16px 16px 14px;white-space:pre-line;overflow-wrap:anywhere}.tx a{color:light-dark(#c2185f,#ff8abb);text-underline-offset:3px}
+.tx.cut{max-height:176px;overflow:hidden;-webkit-mask:linear-gradient(#000 60%,transparent);mask:linear-gradient(#000 60%,transparent);margin-bottom:8px}
+.ph img{width:100%;display:block;aspect-ratio:16/10;object-fit:cover}.ph.many{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:6px;scrollbar-width:none}.ph.many img{flex:0 0 88%;scroll-snap-align:center}
