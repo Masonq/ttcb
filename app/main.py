@@ -175,7 +175,7 @@ def seeks(u):
 async def boot(u=Depends(me)):
     now, uid = core.now(), u["id"]
     past = d.all(GQ + "join entries e on e.game=g.id where e.user=? and e.state='main' and g.status='done' order by g.start desc limit 30", uid)
-    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "remind_h", "n_new", "admin")} | stats(uid) | record(uid) | {"owner": is_owner(u)},
+    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "remind_h", "n_new", "anim", "admin")} | stats(uid) | record(uid) | {"owner": is_owner(u)},
             "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.\"end\">? order by g.start", now)],
             "past": [short(g, uid) for g in past], "seeks": seeks(u),
             "matches": [match(m, uid) for m in d.all(MQ + "where ? in (m.a,m.b) and m.state!='off' order by (m.turn is ?) desc,m.id desc limit 40", uid, uid)],
@@ -265,13 +265,14 @@ async def act(gid: int, act: str, u=Depends(me)):
 class Me(BaseModel):
     n_remind: bool | None = None
     n_new: bool | None = None
+    anim: bool | None = None      # empty: as the phone itself is set
     remind_h: int | None = Field(None, ge=1, le=6)
     dm: bool | None = None
 
 
 @app.post("/api/me")
 async def set_me(b: Me, u=Depends(me)):
-    for k in ("n_remind", "n_new", "remind_h"):
+    for k in ("n_remind", "n_new", "remind_h", "anim"):
         if getattr(b, k) is not None:
             d.x(f"update users set {k}=? where id=?", int(getattr(b, k)), u["id"])
     if b.dm:      # the player has just allowed messages in Telegram's own dialog; a refusal there resets it on the first 403

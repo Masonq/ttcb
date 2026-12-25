@@ -1,7 +1,9 @@
 /* Liquid scene, rippling sheet edge, tab drop, drop sliders and the flying drop.
    Plain script: shares globals with app.js (view, cur, F, go). */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+/* calm: no motion at all. The player's own choice from the profile comes first, then the setting of the phone */
+const pref=()=>{try{return localStorage.getItem('anim')}catch{return null}},osCalm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let calm=pref()==null?osCalm:pref()=='0';document.documentElement.classList.toggle('calm',calm);
 let view='games',cur=null,F={},SL=[];
 const free=g=>Math.max(0,g.n-g.k);
 /* ---------- liquid scene ---------- */
@@ -125,7 +127,15 @@ function draw(t){if(!ok)return;const bb=[],cc=[];for(const b of B){bb.push(b.x,b
 function drip(){const b=B[0];Object.assign(drop,{x:b.x-.12,y:b.y-b.r*.55,r:.115,vy:.05,c:[...b.c],on:1,mode:0})}
 function rain(){Object.assign(drop,{x:B[0].x,y:1.35,r:.13,vy:-.6,c:[...B[0].c],on:1,mode:1})}
 let revived=0,last=0,next=2.2,slow=0,fr=0,before=0,before_q=0,fixed=0;
-function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;if(ok&&gl.isContextLost())gone();if(!ok&&performance.now()-lostAt>(revived<5?700:15000)){revived++;revive()}else if(ok&&revived&&performance.now()-moving>5e3)revived=0;
+/* without motion the picture is redrawn only when something in it has changed */
+let loop=false;
+function still(){if(!calm||document.hidden)return;if(!ok||gl.isContextLost()){if(performance.now()-lostAt>1500){revive();draw(0)}return}
+ let c=gp<1||drop.on;gp=1;drop.on=0;drop.r=0;drop.y=9;B.forEach(b=>{const T=b.T;if(b.x!=T[0]||b.y!=T[1]||b.r!=T[2]||T[3].some((v,i)=>v!=b.c[i])){Object.assign(b,{x:T[0],y:T[1],r:T[2],vx:0,vy:0,c:[...T[3]]});c=1}});
+ if(c||zoom!=still.z){still.z=zoom;draw(0)}}
+setInterval(still,90);
+function motion(){if(calm){ea=ev=0;wob=.02;wv=0;ptr=null;ta=tb=tt;tav=tbv=0;gp=1;edge();blob();still();draw(0);SL.forEach(x=>x.sync())}else if(!loop){loop=true;last=performance.now();moving=last;requestAnimationFrame(tick)}}
+function setCalm(v){try{localStorage.setItem('anim',v?'0':'1')}catch{}if(v==calm)return;calm=v;document.documentElement.classList.toggle('calm',v);motion()}
+function tick(ms){if(calm){loop=false;return}requestAnimationFrame(tick);if(document.hidden)return;if(ok&&gl.isContextLost())gone();if(!ok&&performance.now()-lostAt>(revived<5?700:15000)){revived++;revive()}else if(ok&&revived&&performance.now()-moving>5e3)revived=0;
  const raw=(ms-last)/1000,dt=Math.min(.033,raw||.016),t=ms/1000;last=ms;
  /* fewer pixels only if that really makes it faster: a phone that saves battery draws 30 frames a second at any size */
  if(raw<.2&&performance.now()-moving>900&&fixed<2){fr++;slow+=raw;if(fr>=45){const a=slow/fr;fr=0;slow=0;if(before){if(a>before*.86){q=before_q;fixed=2;size()}before=0}else if(a>.024&&q>1.5){before=a;before_q=q;q=Math.max(1.5,q*.78);size()}else if(a<=.024)fixed+=.25}}
@@ -144,8 +154,8 @@ function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;if(ok&&g
 const at=e=>{const r=cv.getBoundingClientRect();return[(2*(e.clientX-r.left)-r.width)/HH,-(2*(e.clientY-r.top)-HH)/HH]};
 /* a finger on a ball drags that ball and the page stands still; past the balls the page scrolls as usual */
 const ball=p=>{let k=-1,m=.05;B.forEach((b,i)=>{const d=Math.hypot(p[0]-b.x,p[1]-b.y)-b.r;if(d<m){m=d;k=i}});return k},inHead=e=>e.target.closest('.head')&&!e.target.closest('button');
-$('#app').addEventListener('touchstart',e=>{if(inHead(e)&&e.touches.length==1&&e.cancelable&&ball(at(e.touches[0]))>=0)e.preventDefault()},{passive:false});
-$('#app').addEventListener('pointerdown',e=>{if(!inHead(e))return;const p=at(e),i=ball(p);ptr=p;ptr.i=i;if(i>=0){ptr.dx=B[i].x-p[0];ptr.dy=B[i].y-p[1];tap('soft')}wv+=.6});
+$('#app').addEventListener('touchstart',e=>{if(!calm&&inHead(e)&&e.touches.length==1&&e.cancelable&&ball(at(e.touches[0]))>=0)e.preventDefault()},{passive:false});
+$('#app').addEventListener('pointerdown',e=>{if(calm||!inHead(e))return;const p=at(e),i=ball(p);ptr=p;ptr.i=i;if(i>=0){ptr.dx=B[i].x-p[0];ptr.dy=B[i].y-p[1];tap('soft')}wv+=.6});
 addEventListener('pointermove',e=>{if(ptr){const p=at(e);p[0]=Math.max(-1.1,Math.min(1.1,p[0]));p[1]=Math.max(-1,Math.min(1.1,p[1]));ptr=Object.assign(p,{i:ptr.i,dx:ptr.dx,dy:ptr.dy})}});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>ptr=null);
 
 
@@ -175,7 +185,7 @@ function slider(id,key,min,max,step,marks,fmt,opt={}){const obj=opt.obj||(()=>F)
  /* a touch on the drop belongs to us alone, otherwise the iPhone opens its text magnifier over the number; the page is then scrolled by hand */
  el.addEventListener('touchstart',e=>{const p=e.touches[0].clientX-el.getBoundingClientRect().left;own=e.touches.length==1&&Math.abs(p-x)<44&&e.cancelable;if(own)e.preventDefault()},{passive:false});
  const glide=()=>{const{v:b,s:s0}=pan;pan=null;let s=s0,l=performance.now();if(calm||Math.abs(s)<.05)return;const f=n=>{const d=Math.min(32,n-l);l=n;b.scrollTop-=s*d;s*=Math.exp(-d/325);if(Math.abs(s)>.02&&!pan&&!hold)requestAnimationFrame(f)};requestAnimationFrame(f)};
- const move=e=>{let p=e.clientX-el.getBoundingClientRect().left+off;set(V(p));tx=p<M?M-(M-p)*.22:p>w-M?w-M+(p-w+M)*.22:p};
+ const move=e=>{let p=e.clientX-el.getBoundingClientRect().left+off;set(V(p));tx=p<M?M-(M-p)*.22:p>w-M?w-M+(p-w+M)*.22:p;if(calm){x=tx=X(obj()[key]);draw_()}};
  const grab=e=>{clearTimeout(wait_?.t);wait_=null;hold=true;from=obj()[key];try{el.setPointerCapture(e.pointerId)}catch{}move(e);tap('soft')};
  el.addEventListener('pointerdown',e=>{if(e.button||hold)return;const p=e.clientX-el.getBoundingClientRect().left,near=Math.abs(p-x)<34;if(e.pointerType=='mouse'){off=0;return grab(e)}
   off=X(obj()[key])-p;wait_={x:e.clientX,y:e.clientY,t:near?setTimeout(()=>wait_&&grab(e),220):0}});

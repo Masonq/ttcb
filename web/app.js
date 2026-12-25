@@ -12,7 +12,8 @@ async function api(path,method='GET',body){
 const oops=e=>{if(e?.error=='auth')return stub();if(!e?.error)console.error(e);const k='e_'+(e?.error||'net');say(t(TX[k]?k:'e_net'));tap('rigid');if(e?.error=='not_found')load()};
 const norm=g=>({...g,t:+(g.type=='tournament'),name:g.title||t(g.type),n:g.seats,p:g.fee,live:g.asked,open:g.status=='open'&&g.start>Date.now()/1000,on:g.status=='open'&&g.start<=Date.now()/1000&&g.end>Date.now()/1000});
 const full=g=>{const x=norm(g);S.games=S.games.map(o=>o.id==x.id?{...o,...x,list:undefined,res:undefined}:o);return x};
-async function load(quiet){const j=await api('boot');const a=JSON.stringify({...j,now:0});if(quiet&&S&&S.raw==a)return;j.raw=a;const w=j.user.lang!=lang;lang=j.user.lang;j.games=j.games.map(norm);j.past=j.past.map(norm);S=j;if(w)words();render()}
+let animAt=-1e9;
+async function load(quiet){const j=await api('boot');const a=JSON.stringify({...j,now:0});if(quiet&&S&&S.raw==a)return;j.raw=a;const w=j.user.lang!=lang;lang=j.user.lang;j.games=j.games.map(norm);j.past=j.past.map(norm);S=j;if(performance.now()-animAt<6000)j.user.anim=+!calm;else if(j.user.anim!=null)setCalm(!j.user.anim);if(w)words();render()}
 
 /* ---------- helpers */
 const low=s=>lang=='en'&&s!=t('today')&&s!=t('tomorrow')?s:s.toLowerCase();
@@ -70,7 +71,7 @@ function render(){if(!S)return;
   $('#mine').innerHTML=(m.map(row).join('')||`<button class="next" data-v="games"><span class="bt"><b style="font-size:20px">${t('pick')}</b>${ic('chevron-right')}</span></button>`)+(S.past.length?`<h2>${t('played')}</h2>`+S.past.map(row).join(''):'')}
  if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);const af=$('#v-me .logo');if(u.photo&&af.dataset.p!=u.photo){af.dataset.p=u.photo;const i=new Image;i.onload=()=>af.src=u.photo;i.src=u.photo}
   $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div>${u.won+u.lost?`<div><strong>${u.won}</strong>${plu('won',u.won)}</div><div><strong>${u.lost}</strong>${plu('lost',u.lost)}</div>`:''}</div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)}`;if(!SL.some(x=>x.held()))R_.h=u.remind_h;$('#l-r').textContent=t('n1h');$('#rb').classList.toggle('shut',!u.n_remind);SL.forEach(x=>x.v=='me'&&x.sync());
-  $('#me2').innerHTML=sw('n_new','calendar-event',t('n2'),u.n_new)+(S.matches.length?`<h2>${t('matches')}</h2>`+S.matches.slice(0,10).map(m=>mrow(m)).join(''):'')+
+  $('#me2').innerHTML=sw('n_new','calendar-event',t('n2'),u.n_new)+`<h2>${t('look')}</h2>`+sw('anim','droplet',t('anim'),!calm)+(S.matches.length?`<h2>${t('matches')}</h2>`+S.matches.slice(0,10).map(m=>mrow(m)).join(''):'')+
   (u.admin?`<button class="next" data-n="admin" style="margin:26px 0 0"><span class="bt"><b style="font-size:24px">Админка</b><span class="plus">${ic('settings')}</span></span></button>`:'')}
  if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='club')clubView();if(view=='tour')tourView();if(view=='seek')seekForm();if(view=='score')scoreForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo');watch()}
@@ -282,7 +283,7 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(x=c('[data-no]')){if(arm(x)){busy=true;try{await api(`games/${x.dataset.x}/leave`,'POST');inbox=await api('inbox');render();say(t('t_left'))}catch(y){oops(y)}busy=false}}
  else if(x=c('[data-p]')){busy=true;try{S.seeks=await api(`seeks/${x.dataset.p}/reply`,'POST');tap('success');render();$('#v-pals').scrollTo({top:0,behavior:calm?'auto':'smooth'});B[0].T=[-.06,.24,.40,W];B[1].T=[.26,.28,.42,P];wv+=1.6;setTimeout(()=>view=='pals'&&scene('pals'),2600)}catch(y){oops(y)}busy=false}
  else if(x=c('#ds')){if(arm(x)){try{S.seeks=await api('seeks/'+x.dataset.x,'DELETE');render()}catch(y){oops(y)}}}
- else if(x=c('[data-sw]')){const k=x.dataset.sw,on=!S.user[k];S.user[k]=on;x.setAttribute('aria-checked',on);if(k=='n_remind')$('#rb').classList.toggle('shut',!on);tap();api('me','POST',{[k]:on}).catch(oops)}
+ else if(x=c('[data-sw]')){const k=x.dataset.sw,on=k=='anim'?calm:!S.user[k];S.user[k]=on;if(k=='anim'){animAt=performance.now();setCalm(!on)}x.setAttribute('aria-checked',on);if(k=='n_remind')$('#rb').classList.toggle('shut',!on);tap();api('me','POST',{[k]:on}).catch(oops)}
  else if(c('#nr')){F.auto=+!F.auto;tap('light');form()}
  else if(c('#rp')){F.repeat=+!F.repeat;tap();form()}
  else if(x=c('#tb button')){if(side!=x.dataset.t){side=x.dataset.t;tap('light');times();spin()}}
@@ -321,6 +322,6 @@ if(TG){document.body.classList.add('tg');tg.ready();tg.expand();const theme=()=>
 const lc=(tg?.initDataUnsafe?.user?.language_code||navigator.language||'ru').slice(0,2);lang=['ru','uk','be','kk'].includes(lc)?'ru':['sr','hr','bs'].includes(lc)?'sr':'en';words();
 ta=tb=tt=$('#tabs').clientWidth/TABS.length/2;size();cv.style.background='#171717';$('#list').innerHTML='<div class="sk"></div>'.repeat(4);
 $('#v-games').classList.add('on');scene('games');gp=1;
-if(calm){edge();blob();draw(0)}else requestAnimationFrame(tick);
+motion();
 const first=async n=>{try{await load();goTo('games');const q=new URLSearchParams(location.search).get('g')||(tg?.initDataUnsafe?.start_param||'').replace('g',''),n_=+q.replace(/^[ms]/,'');if(n_)if(q[0]=='m')openMatch(n_);else{await openGame(n_);if(q[0]=='s'&&canScore(cur)&&cur.list)startScore('new')}}catch(x){if(x?.error=='auth')return stub();if(n<6)setTimeout(()=>first(n+1),1500*(n+1));else oops(x)}};first(0);
 }
