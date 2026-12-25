@@ -125,9 +125,25 @@ def person(e, u):
     return p
 
 
+MQ = "select m.*,x.name an,x.photo ap,y.name bn,y.photo bp,g.start,g.title from matches m join users x on x.id=m.a join users y on y.id=m.b join games g on g.id=m.game "
+
+
+def match(m, uid):
+    """The reader's own match is always shown from their side."""
+    l, r = ("b", "a") if m["b"] == uid else ("a", "b")
+    side = lambda k: {"name": m[k + "n"], "photo": m[k + "p"], "hue": m[k] % 6, "me": m[k] == uid, "s": m["s" + k]}
+    return {"id": m["id"], "game": m["game"], "start": m["start"], "a": side(l), "b": side(r), "flip": l == "b", "state": m["state"], "ask": m["turn"] == uid, "mine": m["by"] == uid and not m["round"], "until": m["until"]}
+
+
+def record(uid):
+    r = d.one("select count(*) n,coalesce(sum((a=? and sa>sb) or (b=? and sb>sa)),0) w from matches where state='ok' and ? in (a,b)", uid, uid, uid)
+    return {"won": r["w"], "lost": r["n"] - r["w"]}
+
+
 def full(gid, u):
     g = core.game(gid)
-    return short(g, u["id"]) | {"list": [person(e, u) for e in core.people(gid, "main")], "res": [person(e, u) for e in core.people(gid, "reserve")]}
+    ms = [match(m, u["id"]) for m in d.all(MQ + "where m.game=? and m.state!='off' order by m.id desc", gid)] if g["type"] == "practice" and g["start"] <= core.now() else None
+    return short(g, u["id"]) | {"matches": ms, "can": core.can_score(g),"list": [person(e, u) for e in core.people(gid, "main")], "res": [person(e, u) for e in core.people(gid, "reserve")]}
 
 
 def stats(uid):
@@ -157,9 +173,10 @@ def seeks(u):
 async def boot(u=Depends(me)):
     now, uid = core.now(), u["id"]
     past = d.all(GQ + "join entries e on e.game=g.id where e.user=? and e.state='main' and g.status='done' order by g.start desc limit 30", uid)
-    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "remind_h", "n_new", "admin")} | stats(uid) | {"owner": is_owner(u)},
+    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "remind_h", "n_new", "admin")} | stats(uid) | record(uid) | {"owner": is_owner(u)},
             "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.\"end\">? order by g.start", now)],
             "past": [short(g, uid) for g in past], "seeks": seeks(u),
+            "matches": [match(m, uid) for m in d.all(MQ + "where ? in (m.a,m.b) and m.state!='off' order by (m.turn is ?) desc,m.id desc limit 40", uid, uid)],
             "locs": [dict(x) for x in d.all("select id,name,address addr,map,active from locations order by sort,id") if x["active"] or u["admin"]],
             "news": news.list(u["lang"]),
             "unread": d.val("select count(*) from outbox where user=? and created>?", uid, u["seen"]),
@@ -168,6 +185,62 @@ async def boot(u=Depends(me)):
 
 @app.get("/api/games/{gid}")
 async def one(gid: int, u=Depends(me)):
+    return full(gid, u)
+
+
+class Score(BaseModel):
+    rival: int = 0        # sign-up id of the other player
+    me: int = Field(ge=0, le=9)
+    his: int = Field(ge=0, le=9)
+
+
+@app.post("/api/games/{gid}/score")
+async def new_score(gid: int, b: Score, u=Depends(me)):
+    e = d.one("select user from entries where id=? and game=? and state='main'", b.rival, gid)
+    if not e:
+        raise Err("not_in")
+    core.score(gid, u["id"], e["user"], b.me, b.his)
+    return full(gid, u)
+
+
+@app.get("/api/matches/{mid}")
+async def one_match(mid: int, u=Depends(me)):
+    core.match(mid)
+    return match(d.one(MQ + "where m.id=?", mid), u["id"])
+
+
+@app.post("/api/matches/{mid}/{act}")
+async def answer(mid: int, act: str, b: Score | None = None, u=Depends(me)):
+    gid = core.match(mid)["game"]
+    if act == "yes":
+        core.agree(mid, u["id"])
+    elif act == "no":
+        core.disagree(mid, u["id"], tell=False)      # the app opens the score screen itself
+    elif act == "off":
+        core.withdraw(mid, u["id"])
+    elif act == "score" and b:
+        core.counter(mid, u["id"], b.me, b.his)
+    else:
+        raise HTTPException(404)
+    return full(gid, u)
+
+
+class Result(BaseModel):
+    a: int = Field(ge=0, le=9)
+    b: int = Field(ge=0, le=9)
+
+
+@app.post("/api/admin/matches/{mid}")
+async def set_score(mid: int, b: Result, u=Depends(admin)):
+    gid = core.match(mid)["game"]
+    core.set_score(mid, b.a, b.b)
+    return full(gid, u)
+
+
+@app.delete("/api/admin/matches/{mid}")
+async def drop_score(mid: int, u=Depends(admin)):
+    gid = core.match(mid)["game"]
+    core.drop_score(mid)
     return full(gid, u)
 
 
@@ -206,10 +279,17 @@ async def set_me(b: Me, u=Depends(me)):
 
 @app.get("/api/inbox")
 async def inbox(u=Depends(me)):
-    rows = d.all("select id,text,created,admin,entry from outbox where user=? order by id desc limit 80", u["id"])
+    rows = d.all("select id,text,created,admin,entry,match,card from outbox where user=? order by id desc limit 80", u["id"])
     for r in rows:
-        e = r.pop("entry")
-        r["live"] = None
+        e, m, c = r.pop("entry"), r.pop("match"), r.pop("card")
+        r["live"] = r["mid"] = None
+        duel = json.loads(c).get("duel") if c else None
+        r["duel"] = duel
+        if m:
+            x = d.one("select turn,state from matches where id=?", m)
+            last = d.val("select max(id) from outbox where user=? and match=?", u["id"], m)
+            if x and last == r["id"] and (x["turn"] == u["id"] or x["state"] == "dispute" and u["admin"]):
+                r["mid"], r["ask"] = m, x["state"]
         if e:
             x = d.one("select e.game from entries e join games g on g.id=e.game where e.id=? and e.state='main' and e.confirm='wait' and g.status='open' and g.start>?", e, core.now())
             last = d.val("select max(id) from outbox where user=? and entry=?", u["id"], e)

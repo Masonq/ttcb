@@ -30,6 +30,13 @@ create table if not exists outbox(
   id integer primary key, user integer not null, text text not null, kb text default '', created real,
   sent integer default 0, tries integer default 0, admin integer default 0, entry integer, html text default '', card text default '');
 create index if not exists out_pending on outbox(sent,id);
+create table if not exists matches(
+  id integer primary key, game integer not null references games(id), a integer not null, b integer not null,
+  sa integer not null, sb integer not null, state text not null, by integer, turn integer, until real, round integer default 0,
+  pa integer, pb integer, created real, done real);
+create index if not exists match_game on matches(game,state);
+create index if not exists match_a on matches(a,state);
+create index if not exists match_b on matches(b,state);
 create table if not exists invites(username text primary key, created real);
 create table if not exists kv(k text primary key, v text);
 """
@@ -57,7 +64,7 @@ class DB:
         if "end" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:
             self.c.execute("alter table games add column \"end\" real")
             self.c.execute("update games set \"end\"=start+case type when 'tournament' then 14400 else 7200 end")
-        for table, col, kind in (("games", "offer", "integer default 20"), ("users", "remind_h", "integer default 2"), ("entries", "reminded", "integer default 0")):
+        for table, col, kind in (("games", "offer", "integer default 20"), ("users", "remind_h", "integer default 2"), ("entries", "reminded", "integer default 0"), ("outbox", "match", "integer")):
             if col not in {r[1] for r in self.c.execute(f"pragma table_info({table})")}:
                 self.c.execute(f"alter table {table} add column {col} {kind}")
         if "art" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:

@@ -21,7 +21,14 @@ LOOK = {
     "late": ("pink", "Ещё можно успеть", "Still time", "Još stignete"), "lost": ("ink", "Место ушло резерву", "Spot given away", "Mesto je dato"),
     "remind": ("game", "Скоро игра", "Starting soon", "Uskoro"), "new": ("game", "Новая игра", "New game", "Novi termin"),
     "moved": ("orange", "Изменения", "Changed", "Promena"), "cancel": ("ink", "Отменена", "Cancelled", "Otkazano"),
-    "left": ("ink", "Запись отменена", "Cancelled", "Otkazano"), "post": ("game", "", "", ""), "off": ("ink", "Отменена", "Cancelled", "Otkazano"),
+    "left": ("ink", "Запись отменена", "Cancelled", "Otkazano"), "post": ("game", "", "", ""),
+    "shift": ("ink", "Очередь сдвинулась", "Queue moved", "Red se pomerio"), "expired": ("ink", "Время вышло", "Time is up", "Vreme je isteklo"),
+    "replaced": ("ink", "Замена", "Replaced", "Zamena"), "removed": ("ink", "Запись отменена", "Cancelled", "Otkazano"),
+    "play": ("orange", "Как сыграли?", "How did it go?", "Kako je bilo?"),
+    "a_wait": ("orange", "Ждём ответы", "Waiting", "Čekamo odgovore"), "a_all": ("game", "Все придут", "Everyone’s in", "Svi dolaze"),
+    "a_yes": ("game", "Подтверждение", "Confirmed", "Potvrda"), "a_left": ("ink", "Минус игрок", "One out", "Otkazivanje"),
+    "a_in": ("game", "Замена из резерва", "From reserve", "Iz rezerve"), "a_late": ("orange", "Время вышло", "Time is up", "Vreme je isteklo"),
+    "a_exp": ("ink", "Нет ответа", "No answer", "Bez odgovora"), "off": ("ink", "Отменена", "Cancelled", "Otkazano"),
 }
 
 
@@ -96,3 +103,46 @@ def hello_card(lang):
 def seek_card(lang, name):
     s = {"ru": "Новый отклик", "en": "New reply", "sr": "Novi odgovor"}[lang if lang in LANGS else "ru"]
     return hashlib.sha256(repr((VER, s, name)).encode()).hexdigest()[:24], lambda: paint("indigo", s, name.split(" ")[0][:14], [name[:30]])
+
+
+# a match: the numbers lie on the two drops. key -> background, label
+DUEL = {
+    "m_ask": ("duel", "Верный счёт?", "Is this right?", "Da li je tačno?"), "m_ask2": ("clash", "Другой счёт", "Another score", "Drugi rezultat"),
+    "m_no": ("clash", "Какой счёт верный?", "What was it?", "Koji je rezultat?"), "m_ok": ("win", "Счёт засчитан", "Score counted", "Rezultat upisan"),
+    "m_set": ("win", "Счёт от админа", "Set by organiser", "Upisao organizator"), "m_adm": ("clash", "Спорный счёт", "Disputed score", "Sporan rezultat"),
+}
+
+
+def paint_score(bg, label, a, b, sa, sb):
+    won = bg == "win"
+    left = sa > sb
+    im = back(("winl" if left else "winr") if won else bg).copy()
+    d = ImageDraw.Draw(im)
+    ink = WHITE if bg == "duel" else INK
+    lg, m = logo(96)
+    im.paste(lg, (56, 40), m)
+    f = font(34, 640)
+    w = d.textlength(label, font=f)
+    d.rounded_rectangle((172, 56, 172 + w + 52, 120), 32, fill=PINK if bg == "duel" else INK)
+    d.text((198, 88), label, font=f, fill=INK if bg == "duel" else WHITE, anchor="lm")
+    far, off = {"duel": 245, "clash": 302, "win": 0}[bg], {"duel": 371, "clash": 371, "win": 378}[bg]
+    xs = ((417, 921) if left else (359, 863)) if won else (640 - far, 640 + far)
+    for x, s, n, big, dark in ((xs[0], sa, a, left, False), (xs[1], sb, b, not left, False)):
+        small = won and not big
+        d.text((x, off), str(s), font=font(150 if small else 240, 760), fill=WHITE if small else INK, anchor="mm")
+        d.text((x, 640), n, font=fit(d, n, 46, 660, 470), fill=ink, anchor="mm")
+    b_ = io.BytesIO()
+    im.save(b_, "JPEG", quality=90, subsampling=0)
+    return b_.getvalue()
+
+
+def brief(name):
+    """First name, and the initial of the second one."""
+    x = name.split()
+    return (x[0][:16] + (f" {x[1][0]}." if len(x) > 1 else "")) if x else "?"
+
+
+def score_card(key, lang, a, b, sa, sb):
+    bg, *lab = DUEL[key]
+    v = (bg, lab[LANGS.index(lang) if lang in LANGS else 0], brief(a), brief(b), sa, sb)
+    return hashlib.sha256(repr((VER, v)).encode()).hexdigest()[:24], lambda: paint_score(*v)

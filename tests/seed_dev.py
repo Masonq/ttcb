@@ -24,7 +24,12 @@ now[0] = t0 - 60; c.tick()
 for u in (10, 11, 13, 15, 16): c.confirm(c.mine(a, u)["id"], u)
 for u, x, w in ((10, "Хочу поиграть в среду вечером, bgSpin 2 или рядом.", "ср, после 18:00"), (17, "Ищу спокойного партнёра, тренирую подачу.", ""), (1, "Свободен по утрам, до трёх побед", "пн")):
     d.x("insert into seeks(user,text,whenx,created) values(?,?,?,?)", u, x, w, now[0])
-print("game", a)
+L = c.create({"type": "practice", "title": "", "loc": 1, "start": now[0] + 700, "end": now[0] + 7900, "seats": 12, "fee": 500, "ask": 4, "auto": 1, "repeat": 0}, 0)
+for u in (1, 10, 11, 12, 13, 14, 15): c.join(L, u)
+for e in d.all("select id from entries where game=?", L): c.confirm(e["id"])
+now[0] += 720; c.d.x("update games set start=start-1500,\"end\"=\"end\"-1500 where id=?", L); now[0] = t0
+c.agree(c.score(L, 1, 10, 3, 1), 10); c.agree(c.score(L, 11, 1, 3, 2), 1); c.agree(c.score(L, 12, 13, 0, 3), 13); c.score(L, 14, 15, 3, 1); c.score(L, 12, 1, 3, 0)
+print("game", a, "live", L)
 import asyncio
 from app.news import News
 asyncio.run(News(d, "data/news", "ttc_belgrade").pull(2))

@@ -7,7 +7,7 @@ from html import escape
 
 import httpx
 
-STYLE = {"y": "success", "j": "success", "n": "danger", "open": "primary"}
+STYLE = {"v": "success", "x": "danger", "y": "success", "j": "success", "n": "danger", "open": "primary"}
 
 from . import cards
 from .core import Err
@@ -204,6 +204,10 @@ class Bot:
                 if not e:
                     raise Err("closed")
                 self.c.leave(e["game"], uid)
+            elif act == "v":
+                self.c.agree(int(arg), uid)
+            elif act == "x":
+                self.c.disagree(int(arg), uid)
         except Err as e:
             await ans({"already": "c_already", "closed": "e_closed"}.get(str(e), "c_over"), show_alert=True)
         else:
@@ -226,7 +230,7 @@ class Bot:
             if m["card"]:
                 g = json.loads(m["card"])
                 lang = self.d.val("select lang from users where id=?", m["user"])
-                card = cards.seek_card(lang, g["who"]) if g["key"] == "seek" else cards.game_card(g["key"], lang, g)
+                card = cards.score_card(g["key"], lang, *g["duel"]) if "duel" in g else cards.seek_card(lang, g["who"]) if g["key"] == "seek" else cards.hello_card(lang) if g["key"] == "made" else cards.game_card(g["key"], lang, g)
                 r = await self.pic("sendPhoto", card, chat_id=m["user"], caption=body, parse_mode="HTML", **k)
             else:
                 r = await self.api("sendMessage", chat_id=m["user"], text=body, parse_mode="HTML", **k)

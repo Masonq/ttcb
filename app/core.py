@@ -5,11 +5,13 @@ import time
 from datetime import timedelta
 from html import escape
 
-from .cards import LOOK
+from .cards import DUEL, LOOK
 from .texts import hm, line, loc, stamp, t
 
 H = 3600
 OFFER = 20           # minutes a reserve player has to confirm, unless the game says otherwise
+REPLY = 600          # seconds to answer about a score, then it counts
+ARGUE = 1800         # seconds to enter another score after saying no
 WINDOW = H           # asked at start-ask, answers are due one hour later
 
 
@@ -52,21 +54,25 @@ class Core:
         return g["status"] == "open" and self.now() < g["start"]
 
     # ---------- messages
-    def say(self, uid, key, kb=None, admin=0, entry=None, **k):
+    def say(self, uid, key, kb=None, admin=0, entry=None, match=None, duel=None, **k):
         """kb: list of rows, each a list of [text_key, action] pairs; texts are resolved in the reader's language."""
         if uid < 0:      # guest added by the organiser, has no Telegram
             return
         lang = self.d.val("select lang from users where id=?", uid) or "ru"
         a = {n: (v(lang) if callable(v) else v) for n, v in k.items()}
-        html = t(lang, key, **{n: f"<b>{escape(str(v))}</b>" if n in ("g", "old", "who") else escape(str(v)) for n, v in a.items()})
+        html = t(lang, key, **{n: f"<b>{escape(str(v))}</b>" if n in ("g", "old", "who", "s") else escape(str(v)) for n, v in a.items()})
         card = ""
-        if key in LOOK and "g" in k:
+        if key in DUEL and duel:
+            card = {"key": key, "duel": duel}
+        elif key in LOOK and "g" in k:
             card = {"key": key, **{x: k["g"].g[x] for x in ("type", "title", "start", "end", "loc_name")}}
         elif key in ("seek", "seek0"):
             card = {"key": "seek", "who": k["who"]}
+        elif key == "made":
+            card = {"key": key}
         card = card and json.dumps(card, ensure_ascii=False)
         rows = [[{"text": t(lang, x), "do": y} for x, y in row] for row in kb or []]
-        self.d.x("insert into outbox(user,text,kb,created,admin,entry,html,card) values(?,?,?,?,?,?,?,?)", uid, t(lang, key, **a), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry, html, card)
+        self.d.x("insert into outbox(user,text,kb,created,admin,entry,html,card,match) values(?,?,?,?,?,?,?,?,?)", uid, t(lang, key, **a), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry, html, card, match)
 
     def admins(self, key, kb=None, **k):
         for u in self.d.all("select id from users where admin=1"):
@@ -291,9 +297,135 @@ class Core:
             self.d.x("insert into users(id,name,created) values(?,?,?)", uid, name, self.now())
             return self.join(gid, uid, True)
 
+    # ---------- match scores: one player writes, the other confirms, the organiser settles a dispute
+    def match(self, mid):
+        m = self.d.one("select m.*,x.name an,y.name bn from matches m join users x on x.id=m.a join users y on y.id=m.b where m.id=? and m.state!='off'", mid)
+        if not m:
+            raise Err("not_found")
+        return m
+
+    def can_score(self, g):
+        return g["type"] == "practice" and g["status"] != "cancelled" and g["start"] <= self.now() < g["end"] + 24 * H
+
+    @staticmethod
+    def _res(sa, sb):
+        if sa == sb or not (0 <= sa <= 9 and 0 <= sb <= 9):
+            raise Err("draw")
+
+    @staticmethod
+    def _s(m, sa=None, sb=None):
+        return f"{m['an']} {m['sa'] if sa is None else sa}:{m['sb'] if sb is None else sb} {m['bn']}"
+
+    def _tell(self, uid, key, m, kb=None, admin=0, **k):
+        self.say(uid, key, kb, admin=admin, match=m["id"], duel=[m["an"], m["bn"], m["sa"], m["sb"]], **({"s": self._s(m)} | k))
+
+    def _question(self, mid):
+        m = self.match(mid)
+        self._tell(m["turn"], "m_ask2" if m["round"] else "m_ask", m, [[["b_wrong", f"x:{mid}"], ["b_right", f"v:{mid}"]]], who=m["an"] if m["by"] == m["a"] else m["bn"], t=hm(m["until"]))
+
+    def _count(self, mid, tell, key="m_ok"):
+        self.d.x("update matches set state='ok',turn=null,until=null,done=? where id=?", self.now(), mid)
+        m = self.match(mid)
+        for u in tell:
+            self._tell(u, key, m, [[["b_open", f"open:{m['game']}"]]])
+
+    def _dispute(self, mid):
+        self.d.x("update matches set state='dispute',turn=null,until=null where id=?", mid)
+        m = self.match(mid)
+        g, name = self.game(m["game"]), lambda u: m["an"] if u == m["a"] else m["bn"]
+        other = m["b"] if m["by"] == m["a"] else m["a"]
+
+        def x(l):
+            one = t(l, "m_one", who=name(m["by"]), s=f"{m['sa']}:{m['sb']}")
+            return one + "\n" + (t(l, "m_one", who=name(other), s=f"{m['pa']}:{m['pb']}") if m["pa"] is not None else t(l, "m_not", who=name(other)))
+        for u in self.d.all("select id from users where admin=1"):
+            self._tell(u["id"], "m_adm", m, [[["b_fix", f"open:m{mid}"]]], admin=1, g=self._g(g), x=x)
+
+    def score(self, gid, uid, rival, mine, his):
+        """uid writes the result of a match with rival: sets won by each."""
+        with self.d.tx():
+            g = self.game(gid)
+            if not self.can_score(g):
+                raise Err("closed")
+            if uid == rival or not all((self.mine(gid, u) or {}).get("state") == "main" for u in (uid, rival)):
+                raise Err("not_in")
+            self._res(mine, his)
+            live = self.d.one("select * from matches where game=? and state in ('wait','no') and ((a=? and b=?) or (a=? and b=?))", gid, uid, rival, rival, uid)
+            if live:
+                if live["turn"] == uid:      # both wrote at the same time: this is the answer
+                    self.counter(live["id"], uid, mine, his)
+                    return live["id"]
+                raise Err("pending")
+            now, until = self.now(), self.now() + REPLY
+            mid = self.d.x("insert into matches(game,a,b,sa,sb,state,by,turn,until,created) values(?,?,?,?,?,'wait',?,?,?,?)", gid, uid, rival, mine, his, uid, rival, until, now).lastrowid
+            if rival < 0:
+                self._count(mid, [])
+            else:
+                self._question(mid)
+            return mid
+
+    def _mine(self, mid, uid, *states):
+        m = self.match(mid)
+        if m["state"] not in states or m["turn"] != uid:
+            raise Err("closed" if uid in (m["a"], m["b"]) else "not_found")
+        return m
+
+    def agree(self, mid, uid):
+        with self.d.tx():
+            m = self._mine(mid, uid, "wait", "no")
+            self._count(mid, [m["by"]])
+
+    def disagree(self, mid, uid, tell=True):
+        with self.d.tx():
+            m = self._mine(mid, uid, "wait")
+            if m["round"]:
+                return self._dispute(mid)
+            until = self.now() + ARGUE
+            self.d.x("update matches set state='no',until=? where id=?", until, mid)
+            if tell:
+                self._tell(uid, "m_no", m, [[["b_fix", f"open:m{mid}"]]], t=hm(until))
+
+    def counter(self, mid, uid, mine, his):
+        """The other player answers with a score of their own."""
+        with self.d.tx():
+            m = self._mine(mid, uid, "wait", "no")
+            self._res(mine, his)
+            sa, sb = (mine, his) if uid == m["a"] else (his, mine)
+            if (sa, sb) == (m["sa"], m["sb"]):
+                return self._count(mid, [m["by"]])
+            self.d.x("update matches set pa=sa,pb=sb,sa=?,sb=?,by=?,turn=?,state='wait',round=round+1,until=? where id=?", sa, sb, uid, m["by"], self.now() + REPLY, mid)
+            if m["round"]:
+                self._dispute(mid)
+            else:
+                self._question(mid)
+
+    def withdraw(self, mid, uid):
+        with self.d.tx():
+            m = self.match(mid)
+            if m["by"] != uid or m["state"] not in ("wait", "no") or m["round"]:
+                raise Err("closed")
+            self.d.x("update matches set state='off',turn=null where id=?", mid)
+
+    def set_score(self, mid, sa, sb):
+        """The organiser's word is final."""
+        with self.d.tx():
+            m = self.match(mid)
+            self._res(sa, sb)
+            if m["state"] == "ok" and (sa, sb) == (m["sa"], m["sb"]):
+                return
+            self.d.x("update matches set sa=?,sb=? where id=?", sa, sb, mid)
+            self._count(mid, [m["a"], m["b"]], "m_set")
+
+    def drop_score(self, mid):
+        self.match(mid)
+        self.d.x("update matches set state='off',turn=null where id=?", mid)
+
     # ---------- clock
     def tick(self):
         now = self.now()
+        for m in self.d.all("select id,state,a,b from matches where state in ('wait','no') and until<=?", now):
+            with self.d.tx():
+                self._count(m["id"], [m["a"], m["b"]]) if m["state"] == "wait" else self._dispute(m["id"])
         for row in self.d.all("select id from games where status='open'"):
             with self.d.tx():
                 self._tick(self.game(row["id"]), now)
@@ -306,6 +438,11 @@ class Core:
             if g["repeat"]:
                 self._again(g)
             self.d.x("update games set status='done',repeat=0,dirty=1 where id=?", gid)
+            m = self.people(gid, "main")
+            if g["type"] == "practice" and len(m) > 1 and now < g["end"] + H:
+                for e in m:
+                    if not self.d.val("select 1 from matches where game=? and ? in (a,b) and state!='off'", gid, e["user"]):
+                        self.say(e["user"], "play", [[["b_score", f"open:s{gid}"]]], g=self._g(g))
             return
         if not g["asked"] and now >= self.ask_at(g):
             dl = min(max(self.ask_at(g) + WINDOW, now + 1800), g["start"] - 600)

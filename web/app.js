@@ -32,13 +32,13 @@ function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[da
 /* the top row melts away before it reaches the clock */
 function fade(v){const s=v.scrollTop,H=HH;
  /* pulled down: the liquid stretches to the top edge; pulled up: the space below keeps the sheet's colour */
- cv.style.transform=s<0?`translateY(${s}px) scale(${1-s/H})`:'';app.classList.toggle('dn',s>0);
+ zoom=s<0?1-s/H:1;cv.style.transform=s<0?`translateY(${s}px)`:'';app.classList.toggle('dn',s>0);
  const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':''}
 
 /* ---------- navigation */
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];
  const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));if(cv.parentNode!=el)el.prepend(cv);el.scrollTop=0;fade(el);$('#cap').classList.remove('on');
- const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',v=='game'||v=='new'||v=='seek');
+ const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',['game','new','seek','score'].includes(v));
  if(tab>=0){tt=37+74*tab;if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
  if(TG)stack.length?tg.BackButton.show():tg.BackButton.hide();
  render();const p=e&&e.clientX!=null&&e.detail?at(e):[0,-1];scene({people:'me',locs:'pals',admin:'bot',staff:'me'}[v]||v,p);ex=.5;ev=calm?0:-170;edge()}
@@ -55,21 +55,22 @@ const empty=s=>`<p class="mut" style="padding:30px 12px;text-align:center;font-s
 function render(){if(!S)return;
  $('#bn').textContent=S.unread||'';
  if(view=='games'){const L=S.locs.filter(l=>l.active),sl=$('#locs').scrollLeft;$('#locs').innerHTML=chip(0,t('all'),!loc)+L.map(l=>chip(l.id,esc(l.name),loc==l.id)).join('');$('#locs').scrollLeft=sl;
-  const l=S.games.filter(g=>(g.open||g.on)&&(!loc||g.loc.id==loc));const ns=$('.nw')?.scrollLeft||0;$('#list').innerHTML=(l.length?hero(l[0]):empty(t('nogames')))+strip()+l.slice(1).map(row).join('');if(ns)$('.nw').scrollLeft=ns}
+  const l=S.games.filter(g=>(g.open||g.on)&&(!loc||g.loc.id==loc));const ns=$('.nw')?.scrollLeft||0;$('#list').innerHTML=S.matches.filter(m=>m.ask).map(m=>mrow(m)).join('')+(l.length?hero(l[0]):empty(t('nogames')))+strip()+l.slice(1).map(row).join('');if(ns)$('.nw').scrollLeft=ns}
  if(view=='pals')$('#pals').innerHTML=`<button class="next" data-n="seek" style="margin-bottom:0"><span class="bt"><b style="font-size:24px">${t('mkseek')}</b><span class="plus">${ic('plus')}</span></span></button><h2>${t('others')}</h2>`+(S.seeks.map(p=>`<div class="post"><div class="bt"><div class="who" style="--c:${C[p.hue]}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><br><span class="mut">${p.level?t('l'+p.level):dshort(p.created)}</span></div></div></div><div class="wrap tags">${tags(p)}</div>${p.text?`<p>${esc(p.text)}</p>`:'<p></p>'}${p.mine?`<div class="bt"><span class="mut">${t('repl',{n:p.n})}</span><button class="mini" style="background:var(--sheet)" id="ds" data-x="${p.id}">${t('del')}</button></div>`:p.said?p.username?`<button class="play ok" data-w="${esc(p.username)}">${t('write')}</button>`:`<div class="play ok wa">${t('told')}</div>`:`<button class="play" data-p="${p.id}">${t('play')}</button>`}</div>`).join('')||empty(t('noseek')));
  if(view=='mine'){const m=S.games.filter(g=>g.me&&(g.open||g.on));$('#mc').textContent=m.length?t('ahead',{n:m.length}):t('nothing');
   $('#mine').innerHTML=(m.map(row).join('')||`<button class="next" data-v="games"><span class="bt"><b style="font-size:20px">${t('pick')}</b>${ic('chevron-right')}</span></button>`)+(S.past.length?`<h2>${t('played')}</h2>`+S.past.map(row).join(''):'')}
  if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);const af=$('#v-me .logo');if(u.photo&&af.dataset.p!=u.photo){af.dataset.p=u.photo;const i=new Image;i.onload=()=>af.src=u.photo;i.src=u.photo}
-  $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)}`;if(!SL.some(x=>x.held()))R_.h=u.remind_h;$('#l-r').textContent=t('n1h');$('#rb').classList.toggle('shut',!u.n_remind);SL.forEach(x=>x.v=='me'&&x.sync());
-  $('#me2').innerHTML=sw('n_new','calendar-event',t('n2'),u.n_new)+
+  $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div>${u.won+u.lost?`<div><strong>${u.won}</strong>${plu('won',u.won)}</div><div><strong>${u.lost}</strong>${plu('lost',u.lost)}</div>`:''}</div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)}`;if(!SL.some(x=>x.held()))R_.h=u.remind_h;$('#l-r').textContent=t('n1h');$('#rb').classList.toggle('shut',!u.n_remind);SL.forEach(x=>x.v=='me'&&x.sync());
+  $('#me2').innerHTML=sw('n_new','calendar-event',t('n2'),u.n_new)+(S.matches.length?`<h2>${t('matches')}</h2>`+S.matches.slice(0,10).map(m=>mrow(m)).join(''):'')+
   (u.admin?`<button class="next" data-n="admin" style="margin:26px 0 0"><span class="bt"><b style="font-size:24px">Админка</b><span class="plus">${ic('settings')}</span></span></button>`:'')}
- if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
+ if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='score')scoreForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo');watch()}
 function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='wait',dl=hm(g.deadline);
  $('#gt').textContent=span(g);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
  const top=!g.open?'':ask?`<div class="ask"><b>${t('askh',{d:low(rel(g.start)||wd(g.start)),t:hm(g.start)})}</b>${m.late?t('askl'):t('asks',{t:hm(m.offer||g.deadline)})}</div>`:main&&g.live?`<div class="ask ok"><b>${t('okh')}</b></div>`:'';
  const info=g.open&&!main||g.open&&!g.live?`<div class="info">${ic('bell')}<div><b>${g.live?t('cfon'):t('cfat',{t:hm(g.start-g.ask*3600)})}</b><span class="mut">${t(g.live?'cfonsub':'cfsub',{t:dl})}</span></div></div>`:'';
- let h=top+`<div class="acts"><button data-u="${esc(g.loc.map)}"><i>${ic('route')}</i>${t('route')}</button><button data-a="inv"><i>${ic('user-plus')}</i>${t('invite')}</button><button data-a="cal"><i>${ic('calendar-event')}</i>${t('cal')}</button></div><div class="info">${ic('map-pin')}<div><b>${esc(g.loc.name)}</b><span class="mut">${esc(g.loc.addr)}</span></div></div><div class="info">${ic('cash')}<div><b>${fee(g.p)}</b>${g.p?`<span class="mut">${t('cash')}</span>`:''}</div></div>${info}`;
+ const ms=g.matches&&(g.matches.length||g.can)?`<h2${top?'':' style="margin-top:4px"'}>${t('matches')}</h2>`+(g.matches.map(m=>mrow(m,adm&&S.user.admin)).join('')||`<p class="mut" style="margin-bottom:14px">${t('nomatch')}</p>`):'';
+ let h=top+ms+`<div class="acts"><button data-u="${esc(g.loc.map)}"><i>${ic('route')}</i>${t('route')}</button><button data-a="inv"><i>${ic('user-plus')}</i>${t('invite')}</button><button data-a="cal"><i>${ic('calendar-event')}</i>${t('cal')}</button></div><div class="info">${ic('map-pin')}<div><b>${esc(g.loc.name)}</b><span class="mut">${esc(g.loc.addr)}</span></div></div><div class="info">${ic('cash')}<div><b>${fee(g.p)}</b>${g.p?`<span class="mut">${t('cash')}</span>`:''}</div></div>${info}`;
  if(!g.list){$('#gb').innerHTML=h;const b=$('#go');b.className='';b.textContent='…';b.disabled=true;return}
  const was=game.id==g.id?game.k:g.k;game.id=g.id;game.k=g.k;
  h+=`<div class="h"><h2>${t('going')} ${was!=g.k&&!calm?`<span class="roll"><span>${was}<br>${g.k}</span></span>`:g.k} ${t('of')} ${g.n}</h2>${S.user.admin?`<button class="tgl" id="adm" role="switch" aria-checked="${adm}">${t('adm')}<liq-sw data-k="adm"></liq-sw></button>`:''}</div>`;
@@ -80,8 +81,33 @@ function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='w
 function rowA(p,i,g){const st=!g.live?'':p.late?'late':p.confirm=='yes'?'yes':p.offer?'offer':'wait',o=openE==p.id;
  return`<button class="p ${p.me?'me':''} ${p.confirm=='yes'&&g.live?'yes':''} ${o?'open':''}" style="--c:${C[p.hue]}" data-e="${p.id}" aria-expanded="${o}"><em>${i+1}</em><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">${when(p.ts)}${st?`<br><span class="${st=='yes'?'':'st w'}">${t('st_'+st)}</span>`:''}${!p.guest&&!p.dm?'<br>бот не открыт':''}</span></div><span class="st">${repl==p.id?'меняем':g.p?p.paid?t('paid'):t('unpaid'):''}</span></button>`+
  (o?`<div class="pa">${g.open?`<button class="mini ${repl==p.id?'go':''}" data-d="repl" data-id="${p.id}">Заменить</button>`:''}${g.open&&g.live&&p.confirm!='yes'?`<button class="mini" data-d="confirm" data-id="${p.id}">Придёт</button>`:''}${g.p?`<button class="tgl full" role="switch" aria-checked="${!!p.paid}" data-d="paid" data-id="${p.id}">Оплачено<liq-sw data-k="p${p.id}"></liq-sw></button>`:''}${!g.open?`<button class="tgl full" role="switch" aria-checked="${p.came!==0}" data-d="came" data-id="${p.id}">Пришёл<liq-sw data-k="c${p.id}"></liq-sw></button>`:''}${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${g.open?`<button class="mini" id="rm" data-x="${p.id}">Убрать</button>`:''}</div>`:'')}
-function cta(){const g=cur,m=g.me,b=$('#go'),duo=!!(g.open&&m?.state=='main'&&m.confirm=='wait');$('#cta').classList.toggle('duo',duo);b.disabled=!g.open;$('#no').textContent=t('no');
+function cta(){const g=cur,m=g.me,b=$('#go');if(!g.open&&canScore(g)){$('#cta').classList.remove('duo');b.disabled=false;b.className='';b.textContent=t('addscore');return}const duo=!!(g.open&&m?.state=='main'&&m.confirm=='wait');$('#cta').classList.toggle('duo',duo);b.disabled=!g.open;$('#no').textContent=t('no');
  const f=free(g)&&!g.r;b.className=!g.open||duo?'':m?'in':f?'':'wait';b.textContent=g.on?t('live'):!g.open?t('closed'):duo?t('yes'):m?m.state=='main'?t('cancel'):t('exit',{n:m.pos}):f?t('join'):t('joinres')}
+
+/* ---------- match scores */
+const canScore=g=>g.can&&g.me?.state=='main'&&(g.list?.length??g.k)>1;
+/* one match: both players and the score; the question goes under it */
+function mrow(m,edit){const w=m.a.s>m.b.s,side=(p,win)=>`<span class="ms ${win&&m.state=='ok'?'win':''}" style="--c:${p.me?'var(--pink)':C[p.hue]}"><i>${ava(p)}</i><span>${esc(who(p))}</span></span>`;
+ return`<div class="mt ${m.ask?'q':''} ${edit?'ed':''}" ${edit?`data-ma="${m.id}" role="button" tabindex="0"`:view=='game'?'':`data-g="${m.game}" role="button" tabindex="0"`} id="mt${m.id}">${side(m.a,w)}<strong>${m.a.s}<b>:</b>${m.b.s}</strong>${side(m.b,!w)}${m.state=='ok'&&!edit?'':
+ `<div class="mf ${edit||m.ask||m.mine&&m.state!='dispute'?'':'one'}">${edit?`<span class="mut">${m.state=='ok'?'':t('m_'+m.state)}</span><button class="mini" data-mx="${m.id}" data-x="${m.id}" id="mx">Удалить</button><button class="mini pk" data-ma="${m.id}">Изменить</button>`:m.ask?m.state=='no'?`<button class="mini go full" data-mf="${m.id}">${t('fixscore')}</button>`:`<button class="mini" data-mn="${m.id}">${t('wrong')}</button><button class="mini go" data-my="${m.id}">${t('right')}</button>`:`<span class="mut">${t('m_'+m.state)}</span>${m.mine&&m.state!='dispute'?`<button class="mini" id="mo" data-x="${m.id}">${t('undo')}</button>`:''}`}</div>`}</div>`}
+let M={mode:'new',a:3,b:0};
+const allMatches=()=>[...(cur?.matches||[]),...S.matches];
+/* mode: new, fix (my answer to a wrong score), adm (the organiser's word) */
+async function startScore(mode,m,e){if(mode!='new'&&cur?.id!=m.game)await openGame(m.game,e);M=mode=='new'?{mode,a:3,b:0,A:{...cur.list.find(p=>p.me)},B:null}:{mode,id:m.id,flip:m.flip,a:m.a.s,b:m.b.s,A:m.a,B:m.b};
+ const L=cur.list.filter(p=>!p.me);if(mode=='new'&&L.length==1)M.B=L[0];fresh=1;goTo('score',e)}
+async function openMatch(id){try{const m=await api('matches/'+id);await openGame(m.game);if(m.ask)startScore('fix',m);else if(S.user.admin&&m.state=='dispute'){adm=true;startScore('adm',m)}}catch(x){oops(x)}}
+function scoreForm(){$('#ss').textContent=`${cur.name}, ${low(dayOf(cur))}`;$('#rvb').hidden=M.mode!='new';
+ const sl=$('#rv').scrollLeft;$('#rv').innerHTML=M.mode!='new'?'':cur.list.filter(p=>!p.me).map(p=>`<button class="seat pk_" data-rv="${p.id}" aria-pressed="${M.B?.id==p.id}" style="--c:${C[p.hue]}"><i>${ava(p)}</i><span>${esc(who(p))}</span></button>`).join('');
+ $('#rv').scrollLeft=sl;const put=(k,p)=>{const i=$('#i'+k);i.style.setProperty('--c',p?p.me?'var(--pink)':C[p.hue]:'var(--line)');i.innerHTML=p?ava(p):'?';$('#n'+k).textContent=p?who(p):t('rival')};put('a',M.A);put('b',M.B);
+ const L=seq(10,1).map(x=>String(+x));col('xa',L,M.a,i=>{M.a=i;duel()},fresh);col('xb',L,M.b,i=>{M.b=i;duel()},fresh);fresh=0;duel()}
+/* the drop of the leader grows with every set */
+function duel(){if(view!='score')return;const d=Math.max(-4,Math.min(4,M.a-M.b))*.035;B[0].T=[-.42,.26,.36+d,W];B[1].T=[.44,.26,.36-d,P];wv+=.1;
+ const b=$('#go');b.className='';b.disabled=!M.B||M.a==M.b;b.textContent=t(!M.B?'rival':M.mode=='adm'?'fixscore':'send')}
+async function sendScore(e){busy=true;try{const old=new Set((cur.matches||[]).map(m=>m.id)),g=norm(M.mode=='new'?await api(`games/${cur.id}/score`,'POST',{rival:M.B.id,me:M.a,his:M.b}):M.mode=='fix'?await api(`matches/${M.id}/score`,'POST',{me:M.a,his:M.b}):await api('admin/matches/'+M.id,'POST',{a:M.flip?M.b:M.a,b:M.flip?M.a:M.b}));
+ cur=g;S.raw='';const m=g.matches.find(m=>M.id?m.id==M.id:!old.has(m.id))||g.matches[0];tap('success');stack.pop();goTo('game',e,true);if(!calm)rain();$('#mt'+m.id)?.classList.add('pop');say(t(m.state=='ok'?'t_cnt':m.state=='dispute'?'t_disp':'t_sent'));load(true).catch(()=>{})}catch(x){oops(x)}busy=false}
+/* yes, no, withdraw: from the game, the first screen or the messages */
+async function answer(id,act,e){busy=true;let g;try{const m=allMatches().find(m=>m.id==id)||await api('matches/'+id);g=norm(await api(`matches/${id}/${act}`,'POST'));if(cur?.id==g.id||act=='no')cur=g;const x=g.matches.find(m=>m.id==id);
+ if(view=='bot')inbox=await api('inbox');await load();render();tap(act=='yes'?'success':'light');if(act=='yes'){if(!calm)rain();$('#mt'+id)?.classList.add('pop');say(t('t_cnt'))}else if(act=='no'){if(x.state=='dispute')say(t('t_disp'));else{busy=false;return startScore('fix',x||m,e)}}}catch(x){oops(x)}busy=false}
 
 /* ---------- partner request */
 const tags=p=>[...(p.days.length>1&&p.days.every(wkend)?[t('weekend')]:p.days.length>2&&!p.days.some(wkend)?[t('weekdays')]:p.days.map(d=>{const s=zoned(d,'12:00');return rel(s)||cap(wd(s))+' '+dnum(s)})),...(p.days.length?[]:[p.when?esc(p.when):t('anyday')]),...[...p.parts].map(x=>t('p'+x)),...(p.loc?[esc(p.loc)]:[])].map(x=>`<span class="tg_">${x}</span>`).join('');
@@ -151,7 +177,7 @@ function spin(now){if(!WH){WH=wheel($('#wh'),15,i=>turn('h',i));WH.fill(seq(24,1
 
 async function save(e){if(!dur())return say('Конец должен быть позже начала');const b={type:F.t?'tournament':'practice',title:$('#ti').value,loc:+F.loc,start:zoned(F.day,F.h),end:endOf(),seats:F.n,fee:F.p,ask:F.ask,offer:F.offer,auto:!!F.auto,repeat:!!F.repeat};busy=true;
  try{if(F.id){cur=norm(await api('admin/games/'+F.id,'PUT',b));await load();tap('success');goBack(e);say('Сохранено')}else{const{id}=await api('admin/games','POST',b);await load();loc=0;tap('success');goTo('games',e);say('Игра создана');const c=$(`[data-g="${id}"]`);if(c){c.classList.add('new');setTimeout(()=>c.scrollIntoView({block:'center',behavior:calm?'auto':'smooth'}),500)}}}catch(x){oops(x)}busy=false}
-function box(){$('#bl').innerHTML=!inbox?'<div class="sk"></div><div class="sk"></div>':inbox.map(m=>`<div class="msg"><div class="bt"><b>${m.admin?t('toadm'):'TTCB'}</b><span class="mut">${rel(m.created)==t('today')?hm(m.created):when(m.created)}</span></div><p>${esc(m.text)}</p>${m.live?`<div class="ab"><button class="mini" id="bn0" data-x="${m.live}" data-no>${t('no')}</button><button class="mini pk" data-yes="${m.live}">${t('yes')}</button></div>`:''}</div>`).join('')||empty(t('nomsg'))}
+function box(){$('#bl').innerHTML=!inbox?'<div class="sk"></div><div class="sk"></div>':inbox.map(m=>`<div class="msg"><div class="bt"><b>${m.admin?t('toadm'):'TTCB'}</b><span class="mut">${rel(m.created)==t('today')?hm(m.created):when(m.created)}</span></div><p>${esc(m.text)}</p>${m.duel?`<div class="dl"><span>${esc(m.duel[0].split(' ')[0])}</span><i>${m.duel[2]}</i><i>${m.duel[3]}</i><span>${esc(m.duel[1].split(' ')[0])}</span></div>`:''}${m.mid?`<div class="ab">${m.ask=='wait'?`<button class="mini" data-mn="${m.mid}">${t('wrong')}</button><button class="mini pk" data-my="${m.mid}">${t('right')}</button>`:`<button class="mini pk" style="grid-column:1/-1" data-mf="${m.mid}">${t('fixscore')}</button>`}</div>`:''}${m.live?`<div class="ab"><button class="mini" id="bn0" data-x="${m.live}" data-no>${t('no')}</button><button class="mini pk" data-yes="${m.live}">${t('yes')}</button></div>`:''}</div>`).join('')||empty(t('nomsg'))}
 async function openBox(e){inbox=null;S.unread=0;S.raw='';goTo('bot',e);try{inbox=await api('inbox');render()}catch(x){oops(x)}}
 function ppl(){const q=$('#pq').value.toLowerCase();$('#pc').textContent=people?`Всего: ${people.length}`:'';$('#ppl').innerHTML=!people?'<div class="sk"></div>':people.filter(p=>(p.name+' '+p.username).toLowerCase().includes(q)).map(p=>{const o=openE==p.id;return`<button class="p ${o?'open':''}" style="--c:${C[p.hue]};grid-template-columns:48px minmax(0,1fr) auto" data-pe="${p.id}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">Игр: ${p.games}${p.miss?`, неявок: ${p.miss}`:''}${p.dm?'':'<br>бот не открыт'}</span></div><span class="st">${p.admin?'админ':''}</span></button>${o?`<div class="pa" style="padding-left:60px">${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${S.user.owner&&p.id!=S.user.id?`<button class="mini" id="ro" data-x="${p.id}">${p.admin?'Снять админа':'Сделать админом'}</button>`:''}</div>`:''}`}).join('')||empty('Никого не нашли')}
 function locs(){const f=l=>`<form class="ask ok" data-lf="${l?.id||0}"><input name="name" required maxlength="40" placeholder="Название" value="${esc(l?.name)}"><input name="addr" maxlength="80" placeholder="Адрес" value="${esc(l?.addr)}"><input name="map" type="url" maxlength="400" placeholder="Ссылка на Google Maps" value="${esc(l?.map)}"><button class="play">${l?'Сохранить':'Добавить локацию'}</button></form>`;
@@ -180,10 +206,10 @@ let moved=0,down=null,tapAt=0,tapXY=[0,0];
 app.addEventListener('scroll',e=>{if(!e.target.closest?.('.wc'))moved=performance.now()},{capture:true,passive:true});
 app.addEventListener('touchstart',e=>{const p=e.touches[0],n=performance.now();down={x:p.clientX,y:p.clientY,t:n,far:e.touches.length>1,rolling:n-moved<130};
  /* the second tap in the same place would call the text magnifier */
- if(n-tapAt<350&&Math.hypot(p.clientX-tapXY[0],p.clientY-tapXY[1])<24&&!e.target.closest('input,textarea,.sl,.wc,[role=switch]')){e.preventDefault();down.again=e.target}},{passive:false,capture:true});
+ if(n-tapAt<350&&Math.hypot(p.clientX-tapXY[0],p.clientY-tapXY[1])<24&&!e.target.closest('input,textarea,.wc,[role=switch]')){e.preventDefault();down.again=e.target}},{passive:false,capture:true});
 app.addEventListener('touchmove',e=>{const p=e.touches[0];if(down&&Math.hypot(p.clientX-down.x,p.clientY-down.y)>9)down.far=1},{passive:true,capture:true});
 app.addEventListener('touchend',()=>{if(!down)return;const n=performance.now();down.end=n;if(!down.far){tapAt=n;tapXY=[down.x,down.y];if(down.again)down.again.closest('button,a')?.click()}},{passive:true,capture:true});
-app.addEventListener('click',e=>{const card=e.target.closest('.nc,.row,.next,.art'),d=down;if(!card||!d||performance.now()-(d.end||0)>700||e.detail===0)return;
+app.addEventListener('click',e=>{const card=e.target.closest('.nc,.row,.next,.art,.mt,[role=switch]'),d=down;if(!card||!d||performance.now()-(d.end||0)>700||e.detail===0)return;
  const news=card.matches('.nc'),held=d.end-d.t,bar=$('#tabs').getBoundingClientRect();
  if(d.far||d.rolling||moved>d.t-(news?250:0)||held>650||(news&&held<35)||(!$('#tabs').classList.contains('off')&&d.y>bar.top-28)){e.stopPropagation();e.preventDefault()}},true);
 app.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
@@ -191,13 +217,20 @@ app.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.
 /* ---------- events */
 app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(busy||!S)return;
  if(x=c('#tabs button,button[data-v]')){if(x.dataset.v!=view){tap();goTo(x.dataset.v,e)}}
+ else if(x=c('[data-my]'))answer(+x.dataset.my,'yes',e);
+ else if(x=c('[data-mn]'))answer(+x.dataset.mn,'no',e);
+ else if(x=c('[data-mf]')){tap('light');openMatch(+x.dataset.mf)}
+ else if(x=c('#mo')){if(arm(x))answer(+x.dataset.x,'off',e)}
+ else if(x=c('#mx')){if(arm(x,'Точно?')){busy=true;try{cur=norm(await api('admin/matches/'+x.dataset.x,'DELETE'));render();load(true)}catch(y){oops(y)}busy=false}}
+ else if(x=c('[data-ma]')){const m=cur.matches.find(m=>m.id==x.dataset.ma);tap('light');startScore('adm',m,e)}
+ else if(x=c('[data-rv]')){M.B=cur.list.find(p=>p.id==x.dataset.rv);tap('light');scoreForm()}
  else if(x=c('[data-g]')){tap('light');openGame(+x.dataset.g,e)}
  else if(c('.back'))goBack(e);
  else if(c('#bb'))openBox(e);
  else if(c('#toast'))$('#toast').classList.remove('on');
  else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new'){blank();fresh=1}if(v=='seek'){Q={day:'any',part:'',loc:0,level:2};fresh=1}if(v=='news')openN.clear();if(v=='staff'){staff=null;api('admin/staff').then(x=>{staff=x;render()}).catch(oops)}if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new'){side='h';spin(1)}}
  else if(x=c('#no')){if(arm(x))leave()}
- else if(x=c('#go')){if(view=='new')save(e);else if(view=='seek')sendSeek(e);else if(!cur?.open)return;else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
+ else if(x=c('#go')){if(view=='new')save(e);else if(view=='seek')sendSeek(e);else if(view=='score')sendScore(e);else if(!cur?.open){if(canScore(cur)&&cur.list){tap('light');startScore('new',null,e)}}else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
  else if(c('#adm')){adm=!adm;openE=repl=null;tap();x=c('#adm');x.setAttribute('aria-checked',adm);render()}
  else if(x=c('[data-e]')){const i=+x.dataset.e;openE=openE==i?null:i;tap();render()}
  else if(x=c('[data-d]')){const i=+x.dataset.id;if(x.dataset.d=='repl'){repl=repl==i?null:i;render();if(repl){say(cur.res.length?'Теперь выберите человека из резерва':'В резерве пока никого');show($('[data-r]'),.45)}}else{if(x.matches('[role=switch]')){x.setAttribute('aria-checked',x.getAttribute('aria-checked')!='true');tap()}entry(i,{do:x.dataset.d})}}
@@ -239,8 +272,8 @@ app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=t
 app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='ti')F.title=e.target.value});
 /* fresh data while the screen is open; a new release reloads the page by itself */
 const typing=()=>SL.some(x=>x.held())||document.activeElement?.matches?.('input,textarea')||armed;
-setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news','staff'].includes(view))refresh()},8000);
-document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs'].includes(view))refresh()});
+setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news','staff','score'].includes(view))refresh()},8000);
+document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek','score'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs','score'].includes(view))refresh()});
 
 /* the sheet scrolled under the phone's status bar: keep clock and Telegram buttons readable */
 const cap_=()=>{const v=$('#v-'+view);fade(v);$('#cap').classList.toggle('on',v.scrollTop>v.querySelector('.head').offsetHeight-70)};app.addEventListener('scroll',cap_,true);
@@ -258,5 +291,5 @@ const lc=(tg?.initDataUnsafe?.user?.language_code||navigator.language||'ru').sli
 size();cv.style.background='#171717';$('#list').innerHTML='<div class="sk"></div>'.repeat(4);
 $('#v-games').classList.add('on');scene('games');gp=1;
 if(calm){edge();blob();draw(0)}else requestAnimationFrame(tick);
-const first=async n=>{try{await load();goTo('games');const g=+(new URLSearchParams(location.search).get('g')||(tg?.initDataUnsafe?.start_param||'').replace('g',''));if(g)openGame(g)}catch(x){if(x?.error=='auth')return stub();if(n<6)setTimeout(()=>first(n+1),1500*(n+1));else oops(x)}};first(0);
+const first=async n=>{try{await load();goTo('games');const q=new URLSearchParams(location.search).get('g')||(tg?.initDataUnsafe?.start_param||'').replace('g',''),n_=+q.replace(/^[ms]/,'');if(n_)if(q[0]=='m')openMatch(n_);else{await openGame(n_);if(q[0]=='s'&&canScore(cur)&&cur.list)startScore('new')}}catch(x){if(x?.error=='auth')return stub();if(n<6)setTimeout(()=>first(n+1),1500*(n+1));else oops(x)}};first(0);
 }

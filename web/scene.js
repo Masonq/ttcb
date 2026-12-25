@@ -16,6 +16,7 @@ const S={
  seek:{g:'#3D4899',b:[[-.30,.34,.24,W],[.42,.28,.44,P],[.02,.04,.12,P],[-.62,.10,.09,W],[.84,-.24,.09,W]]},
  news:{g:'#F64A96',b:[[.44,.30,.40,W],[-.16,.44,.22,W],[-.52,.20,.12,K],[.02,.02,.10,W],[.84,-.22,.10,K]]},
  bot:{g:'#3D4899',b:[[.34,.26,.44,P],[-.30,.50,.18,W],[-.06,.12,.12,W],[.82,-.22,.12,P],[-.58,.20,.08,P]]},
+ score:{g:'#3D4899',b:[[-.42,.26,.36,W],[.44,.26,.36,P],[.02,.06,.09,W],[-.84,-.16,.08,P],[.84,-.30,.10,W]]},
  new:{g:'#171717',b:[[.40,.30,.42,W],[-.10,.40,.17,P],[.10,.02,.12,P],[.80,-.10,.12,P],[-.42,.24,.08,W]]}};
 const B=S.games.b.map(b=>({x:b[0],y:b[1]+1.4,r:b[2],vx:0,vy:0,c:[...b[3]],T:b,ph:Math.random()*6}));
 const drop={x:0,y:9,r:0,vy:0,c:[...P],on:0};
@@ -40,21 +41,23 @@ void main(){vec2 u=vec2(2.*gl_FragCoord.x-R.x,2.*gl_FragCoord.y-2.*R.y+hh)/hh;
   g=mix(g,w,smoothstep(.010,-.010,a));}
  float lum=dot(g,vec3(.3,.6,.1));vec3 o=g*up;
  if(u.y<-1.25){gl_FragColor=vec4(o,1);return;}
- vec3 p=vec3(u,-1.4);float d=1.;bool hit=false;float mn=1.,mz=0.;
- for(int i=0;i<44;i++){d=f(p);if(d<mn){mn=d;mz=p.z;}if(d<.003){hit=true;break;}p.z+=d*.9;if(p.z>1.2)break;}
  // contact shade on the ground
  float sh=f(vec3(u+vec2(-.07,.13),.35));o*=1.-.34*smoothstep(.30,-.10,sh)*(lum>.1?1.:.6);
- if(hit){vec2 e=vec2(.004,0);vec3 n=normalize(vec3(f(p+e.xyy)-f(p-e.xyy),f(p+e.yxy)-f(p-e.yxy),f(p+e.yyx)-f(p-e.yyx)));
-  vec3 a=col(p),l=normalize(vec3(-.45,.75,-.65)),v=vec3(0,0,-1);
-  float df=dot(n,l),w=clamp(df*.5+.5,0.,1.);vec3 dark=a*a*.46+g*.13;
-  vec3 k=mix(dark,a*1.06,smoothstep(.16,1.,w));
-  float fr=pow(1.-clamp(dot(n,v),0.,1.),3.);k=mix(k,mix(a,vec3(1.),.45),fr*.40*smoothstep(-.5,.7,n.y+.3));
-  k+=a*.16*pow(clamp(dot(n,normalize(vec3(.6,-.7,-.3))),0.,1.),2.);
-  vec3 r=reflect(vec3(0,0,1),n);
-  k+=.62*box(vec2(r.x+.52,r.y-.62)*mat2(.94,-.34,.34,.94),vec2(.17,.09),.05);
-  k+=.9*pow(max(dot(r,normalize(vec3(-.35,.62,-.7))),0.),220.);
-  o=k;}
- else if(mn<.016){vec3 q=vec3(u,mz);o=mix(col(q)*.86,o,smoothstep(0.,.016,mn));}
+ float near=9.;for(int i=0;i<6;i++)near=min(near,length(u-b[i].xy)-b[i].w);
+ if(near<.24){vec3 p=vec3(u,-.85);float d=1.,mn=1.,mz=0.,hit=0.,w=3.2/hh;
+  for(int i=0;i<52;i++){d=f(p);if(d<mn){mn=d;mz=p.z;}if(d<min(.0015,w*.2)){hit=1.;break;}p.z+=d*.9;if(p.z>.8)break;}
+  /* the point nearest to the ray is lit like the surface itself and fades over a pixel and a half: a smooth edge at any size */
+  if(hit>.5||mn<w){if(hit<.5)p.z=mz;
+   vec2 e=vec2(.004,0);vec3 n=normalize(vec3(f(p+e.xyy)-f(p-e.xyy),f(p+e.yxy)-f(p-e.yxy),f(p+e.yyx)-f(p-e.yyx)));
+   vec3 a=col(p),l=normalize(vec3(-.45,.75,-.65)),v=vec3(0,0,-1);
+   float df=dot(n,l),wr=clamp(df*.5+.5,0.,1.);vec3 dark=a*a*.46+g*.13;
+   vec3 k=mix(dark,a*1.06,smoothstep(.16,1.,wr));
+   float fr=pow(1.-clamp(dot(n,v),0.,1.),3.);k=mix(k,mix(a,vec3(1.),.45),fr*.34*smoothstep(-.5,.7,n.y+.3));
+   k+=a*.16*pow(clamp(dot(n,normalize(vec3(.6,-.7,-.3))),0.,1.),2.);
+   vec3 r=reflect(vec3(0,0,1),n);
+   k+=.62*box(vec2(r.x+.52,r.y-.62)*mat2(.94,-.34,.34,.94),vec2(.17,.09),.06);
+   k+=.9*pow(max(dot(r,normalize(vec3(-.35,.62,-.7))),0.),220.);
+   o=mix(k,o,hit>.5?0.:smoothstep(0.,w,mn));}}
  gl_FragColor=vec4(o,1);}`;
 let U={},ok=false,lostAt=0;
 /* The phone may take the GPU away from a page in the background. The canvas stays hidden (screen colour shows) until it can draw again. */
@@ -68,7 +71,7 @@ function listen(){cv.addEventListener('webglcontextlost',e=>{if(e.target!=cv)ret
 /* the phone did not give it back by itself: start over on a new canvas */
 function revive(){const n=cv.cloneNode(false);n.removeAttribute('style');n.style.background=cv.style.background;ro.unobserve(cv);cv.replaceWith(n);cv=n;listen();init();size();ro.observe(cv);moving=performance.now()}
 listen();init();
-let q=Math.min(devicePixelRatio||1,2);
+const Q0=Math.min(devicePixelRatio||1,2.5);let q=Q0,zoom=1;
 let HH=400,moving=0;
 const size=()=>{HH=($('.head')?.offsetHeight||360)+34;cv.width=cv.clientWidth*q|0;cv.height=cv.clientHeight*q|0;if(ok)gl.viewport(0,0,cv.width,cv.height);moving=performance.now()};
 const ro=new ResizeObserver(()=>{size();edge();if(calm)draw(0)});ro.observe(cv);
@@ -116,13 +119,14 @@ customElements.define('liq-pill',class extends HTMLElement{
   this.p.setAttribute('d',`M${l+R} ${y}C${l+R+k} ${y} ${m-k*.8} ${y+w} ${m} ${y+w}S${r-R-k} ${y} ${r-R} ${y}Q${r} ${y} ${r} ${y+R}V${b-R}Q${r} ${b} ${r-R} ${b}C${r-R-k} ${b} ${m+k*.8} ${b-w} ${m} ${b-w}S${l+R+k} ${b} ${l+R} ${b}Q${l} ${b} ${l} ${b-R}V${y+R}Q${l} ${y} ${l+R} ${y}Z`)}});
 
 function draw(t){if(!ok)return;const bb=[],cc=[];for(const b of B){bb.push(b.x,b.y,.1,b.r);cc.push(...b.c)}bb.push(drop.x,drop.y,-.05,Math.max(drop.r,.001));cc.push(...drop.c);
- const idle=gp>=1&&performance.now()-moving>900,top=idle?Math.min(cv.height,Math.ceil(HH*q)):cv.height;gl.enable(gl.SCISSOR_TEST);gl.scissor(0,cv.height-top,cv.width,top);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.hh,HH*q);gl.uniform1f(U.t,t);gl.uniform1f(U.gp,gp);gl.uniform1f(U.wob,wob);gl.uniform3fv(U.g0,g0);gl.uniform3fv(U.g1,g1);gl.uniform2fv(U.gc,gc);gl.uniform4fv(U.b,bb);gl.uniform3fv(U.c,cc);gl.drawArrays(gl.TRIANGLES,0,3)}
+ const idle=gp>=1&&performance.now()-moving>900,top=idle?Math.min(cv.height,Math.ceil(HH*q*zoom)):cv.height;gl.enable(gl.SCISSOR_TEST);gl.scissor(0,cv.height-top,cv.width,top);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.hh,HH*q*zoom);gl.uniform1f(U.t,t);gl.uniform1f(U.gp,gp);gl.uniform1f(U.wob,wob);gl.uniform3fv(U.g0,g0);gl.uniform3fv(U.g1,g1);gl.uniform2fv(U.gc,gc);gl.uniform4fv(U.b,bb);gl.uniform3fv(U.c,cc);gl.drawArrays(gl.TRIANGLES,0,3)}
 function drip(){const b=B[0];Object.assign(drop,{x:b.x-.12,y:b.y-b.r*.55,r:.115,vy:.05,c:[...b.c],on:1,mode:0})}
 function rain(){Object.assign(drop,{x:B[0].x,y:1.35,r:.13,vy:-.6,c:[...B[0].c],on:1,mode:1})}
-let revived=0,last=0,next=2.2,slow=0,fr=0;
+let revived=0,last=0,next=2.2,slow=0,fr=0,before=0,before_q=0,fixed=0;
 function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;if(ok&&gl.isContextLost())gone();if(!ok&&performance.now()-lostAt>(revived<5?700:15000)){revived++;revive()}else if(ok&&revived&&performance.now()-moving>5e3)revived=0;
  const raw=(ms-last)/1000,dt=Math.min(.033,raw||.016),t=ms/1000;last=ms;
- if(++fr>20){slow=slow*.94+raw*.06;if(slow>.024&&q>.9){q*=.8;slow=.012;fr=0;size()}}
+ /* fewer pixels only if that really makes it faster: a phone that saves battery draws 30 frames a second at any size */
+ if(raw<.2&&performance.now()-moving>900&&fixed<2){fr++;slow+=raw;if(fr>=45){const a=slow/fr;fr=0;slow=0;if(before){if(a>before*.86){q=before_q;fixed=2;size()}before=0}else if(a>.024&&q>1.5){before=a;before_q=q;q=Math.max(1.5,q*.78);size()}else if(a<=.024)fixed+=.25}}
  gp=Math.min(1,gp+Math.min(.1,raw||.016)*1.25);wv+=((.012-wob)*60-wv*5)*dt;wob=Math.max(0,Math.min(.05,wob+wv*dt*.35));
  B.forEach((b,i)=>{const T=b.T;let x=T[0]+.035*Math.sin(t*.7+b.ph),y=T[1]+.045*Math.sin(t*.9+b.ph*2);
   if(ptr&&(i==1||i==2)){x=ptr[0]+(i-1.5)*.16;y=ptr[1]+.05}
@@ -159,10 +163,18 @@ function slider(id,key,min,max,step,marks,fmt,opt={}){const obj=opt.obj||(()=>F)
   if(l>.02){d+=`M${bx-br} ${by}a${br} ${br} 0 1 1 ${2*br} 0a${br} ${br} 0 1 1 ${-2*br} 0Z`;
    if(l<.86){const k=1-l/.86,nk=2+20*k,my=(Y+by)/2,a=Math.min(rx,R)*.86,c_=br*.86;d+=`M${x-a} ${Y-ry*.45}Q${(x+bx)/2-nk} ${my} ${bx-c_} ${by+br*.5}L${bx+c_} ${by+br*.5}Q${(x+bx)/2+nk} ${my} ${x+a} ${Y-ry*.45}Z`}}
   path.setAttribute('d',d);txt.setAttribute('x',bx);txt.setAttribute('y',by+7);txt.style.fontSize=(txt.textContent.length>3?17:20)+4*l+'px'};
- const move=e=>{let p=e.clientX-el.getBoundingClientRect().left;set(V(p));tx=p<M?M-(M-p)*.22:p>w-M?w-M+(p-w+M)*.22:p};
- el.addEventListener('pointerdown',e=>{if(e.button)return;hold=true;try{el.setPointerCapture(e.pointerId)}catch{}move(e);tap('soft')});
- el.addEventListener('pointermove',e=>hold&&move(e));
- const up=()=>{if(!hold)return;hold=false;tx=X(obj()[key]);tap('light');opt.done?.(obj()[key]);qv-=3;if(calm){x=tx;draw_()}};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+ /* a finger on its way down the page must not move the drop: it answers to a sideways pull, or to a short hold on the drop itself */
+ let off=0,wait_=null,from=0,own=0,pan=null;
+ /* a touch on the drop belongs to us alone, otherwise the iPhone opens its text magnifier over the number; the page is then scrolled by hand */
+ el.addEventListener('touchstart',e=>{const p=e.touches[0].clientX-el.getBoundingClientRect().left;own=e.touches.length==1&&Math.abs(p-x)<44&&e.cancelable;if(own)e.preventDefault()},{passive:false});
+ const glide=()=>{const{v:b,s:s0}=pan;pan=null;let s=s0,l=performance.now();if(calm||Math.abs(s)<.05)return;const f=n=>{const d=Math.min(32,n-l);l=n;b.scrollTop-=s*d;s*=Math.exp(-d/325);if(Math.abs(s)>.02&&!pan&&!hold)requestAnimationFrame(f)};requestAnimationFrame(f)};
+ const move=e=>{let p=e.clientX-el.getBoundingClientRect().left+off;set(V(p));tx=p<M?M-(M-p)*.22:p>w-M?w-M+(p-w+M)*.22:p};
+ const grab=e=>{clearTimeout(wait_?.t);wait_=null;hold=true;from=obj()[key];try{el.setPointerCapture(e.pointerId)}catch{}move(e);tap('soft')};
+ el.addEventListener('pointerdown',e=>{if(e.button||hold)return;const p=e.clientX-el.getBoundingClientRect().left,near=Math.abs(p-x)<34;if(e.pointerType=='mouse'){off=0;return grab(e)}
+  off=X(obj()[key])-p;wait_={x:e.clientX,y:e.clientY,t:near?setTimeout(()=>wait_&&grab(e),220):0}});
+ const drop_=()=>{clearTimeout(wait_?.t);wait_=null};
+ el.addEventListener('pointermove',e=>{if(hold)return move(e);if(pan){const n=performance.now(),d=e.clientY-pan.y,k=Math.max(1,n-pan.t);pan.v.scrollTop-=d;pan.s=pan.s*.6+d/k*.4;pan.y=e.clientY;pan.t=n;return}if(!wait_)return;const dx=Math.abs(e.clientX-wait_.x),dy=Math.abs(e.clientY-wait_.y);if(dy>7&&dy>=dx*.8){if(own){pan={v:el.closest('.view'),y:e.clientY,t:performance.now(),s:0};try{el.setPointerCapture(e.pointerId)}catch{}}drop_()}else if(dx>9&&dx>dy*1.6){off+=wait_.x-e.clientX;grab(e)}});
+ const up=e=>{drop_();if(pan)glide();if(!hold)return;hold=false;if(e?.type=='pointercancel'&&obj()[key]!==from){obj()[key]=from;paint()}tx=X(obj()[key]);tap('light');opt.done?.(obj()[key]);qv-=3;if(calm){x=tx;draw_()}};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
  el.addEventListener('keydown',e=>{const k={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:5,PageDown:-5}[e.key],n=e.key=='Home'?min:e.key=='End'?max:k?Math.max(min,Math.min(max,obj()[key]+k*step)):null;if(n===null)return;e.preventDefault();set(n);opt.done?.(n);tx=X(n);if(calm){x=tx;draw_()}});
  const ro2=new ResizeObserver(()=>{lay();paint();x=tx=X(obj()[key]);draw_()});ro2.observe(el);
  return{v:vw,held:()=>hold,sync(){lay();paint();if(!hold){tx=X(obj()[key]);if(calm){x=tx;draw_()}}},step(dt){for(let i=0;i<2;i++){const h=dt/2,k=hold?900:260,z=hold?46:19;v+=((tx-x)*k-v*z)*h;x+=v*h;lv+=(((hold?1:0)-L_)*(hold?330:240)-lv*(hold?22:17))*h;L_+=lv*h;qv+=(-q0*420-qv*15)*h;q0+=qv*h}draw_()}}}
