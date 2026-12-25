@@ -87,7 +87,13 @@ class Bot:
         name = " ".join(x for x in (f.get("first_name", ""), f.get("last_name", "")) if x).strip()[:64] or "Player"
         un, lc = f.get("username", "") or "", (f.get("language_code") or "")[:2]
         lang = "ru" if lc in ("ru", "uk", "be", "kk") else "sr" if lc in ("sr", "hr", "bs") else "en" if lc else "ru"
-        own = int(un.lower() in self.owners if un else 0)
+        # a Telegram name can be given up and taken by someone else, so the owner is remembered by the number at first sight
+        pin = "owner:" + un.lower()
+        own = int(bool(un) and un.lower() in self.owners and self.d.get(pin, str(f["id"])) == str(f["id"]))
+        if own and not self.d.get(pin):
+            self.d.put(pin, f["id"])
+        if un:
+            self.d.x("update users set username='' where username=? collate nocase and id!=?", un, f["id"])
         inv = bool(un and self.d.x("delete from invites where username=?", un.lower()).rowcount)
         self.d.x("insert into users(id,name,username,photo,lang,admin,created) values(?,?,?,?,?,?,?) "
                  "on conflict(id) do update set name=excluded.name,username=excluded.username,"
@@ -98,6 +104,9 @@ class Bot:
         if inv:
             self.c.say(f["id"], "made", [[["b_open", "open:0"]]])
         return self.d.one("select * from users where id=?", f["id"])
+
+    def is_owner(self, uid):
+        return any(self.d.get("owner:" + x) == str(uid) for x in self.owners)
 
     # ---------- updates
     async def setup(self):
@@ -148,15 +157,24 @@ class Bot:
             m = u["my_chat_member"]
             if m["chat"]["type"] == "private":
                 self.user(m["from"], int(m["new_chat_member"]["status"] == "member"))
+            elif str(m["chat"]["id"]) == self.d.get("chat") and m["new_chat_member"]["status"] in ("left", "kicked"):
+                self.d.put("chat", "")      # taken out of the club chat: the organiser sees the hint about /here again
             return
         m = u.get("message") or {}
         txt, f, chat = m.get("text", ""), m.get("from"), m.get("chat", {})
+        if m.get("migrate_to_chat_id") and str(chat.get("id")) == self.d.get("chat"):
+            self.d.put("chat", m["migrate_to_chat_id"])      # the group became a supergroup and got a new number
+            return
+        here = chat.get("type") in ("group", "supergroup") and txt.split("@")[0].strip() == "/here"
+        if here and m.get("sender_chat"):
+            await self.api("sendMessage", chat_id=chat["id"], text="Напишите /here от своего имени: сейчас вы пишете анонимно, и я не вижу, что вы админ клуба.")
+            return
         if not f or f.get("is_bot"):
             return
         if chat.get("type") == "private":
             me = self.user(f, 1)
             arg = txt.split(" ", 1)[1].strip() if txt.startswith("/start ") else ""
-            if arg[:1] == "g" and arg[1:].isdigit():
+            if re.fullmatch(r"g\d{1,12}", arg, re.A):
                 try:
                     g = self.c.game(int(arg[1:]))
                 except Err:
@@ -171,7 +189,7 @@ class Bot:
             k = self.kb([[{"text": t(me["lang"], "b_open"), "do": "open:0"}]])
             return await self.pic("sendPhoto", cards.hello_card(me["lang"]), chat_id=f["id"], caption=t(me["lang"], "hello"), reply_markup=k)
         # in the club chat: an organiser writes /here and the bot posts games there from now on
-        if chat.get("type") in ("group", "supergroup") and txt.split("@")[0].strip() == "/here":
+        if here:
             me = self.user(f)
             if me["admin"]:
                 self.d.put("chat", chat["id"])
@@ -188,13 +206,13 @@ class Bot:
         async def ans(key=None, **k):
             await self.api("answerCallbackQuery", callback_query_id=q["id"], **({"text": t(lang, key)} if key else {}), **k)
 
-        if not arg.isdigit():
+        if not re.fullmatch(r"\d{1,12}", arg, re.A):
             return await ans()
         if act == "s":      # "let's play" under a request in the club chat
             try:
                 self.c.reply(int(arg), uid)
             except Err as e:
-                return await ans("c_own" if str(e) == "own" else "c_gone", show_alert=True)
+                return await ans({"own": "c_own"}.get(str(e), "c_gone"), show_alert=True)
             return await ans("c_told", show_alert=True)
         try:
             if act == "j":
@@ -216,7 +234,7 @@ class Bot:
             elif act == "x":
                 self.c.disagree(int(arg), uid)
         except Err as e:
-            await ans({"already": "c_already", "closed": "e_closed"}.get(str(e), "c_over"), show_alert=True)
+            await ans({"already": "c_already", "closed": "e_closed", "early": "c_early", "often": "c_often"}.get(str(e), "c_over"), show_alert=True)
         else:
             await ans("c_ok")
         if private:
@@ -224,6 +242,15 @@ class Bot:
 
     # ---------- delivery
     async def deliver(self):
+        while True:
+            try:
+                await self._deliver()
+            except Exception:      # a message that cannot be built must not silence the bot
+                log.exception("delivery failed")
+                self.d.x("update outbox set sent=3 where id=(select min(id) from outbox where sent=0)")
+                await asyncio.sleep(3)
+
+    async def _deliver(self):
         while True:
             m = self.d.one("select o.*,u.dm from outbox o join users u on u.id=o.user where o.sent=0 order by o.id limit 1")
             if not m:
@@ -234,7 +261,7 @@ class Bot:
                 continue
             k = {"reply_markup": self.kb(json.loads(m["kb"]))} if m["kb"] else {}
             body = m["html"] or escape(m["text"])
-            if m["card"]:
+            if m["card"] and len(m["text"]) < 1000:      # the text under a picture is limited to 1024 characters
                 g = json.loads(m["card"])
                 lang = self.d.val("select lang from users where id=?", m["user"])
                 card = cards.score_card(g["key"], lang, *g["duel"]) if "duel" in g else cards.seek_card(lang, g["who"]) if g["key"] == "seek" else cards.hello_card(lang) if g["key"] == "made" else cards.game_card(g["key"], lang, g)
@@ -248,11 +275,11 @@ class Bot:
                 continue
             elif r.get("error_code") == 403:
                 self.d.x("update users set dm=0 where id=?", m["user"])
-            elif m["tries"] >= 4 or r.get("error_code") == 400:
+            elif r.get("error_code") == 400 or m["created"] < self.c.now() - 3 * 3600:
                 self.d.x("update outbox set sent=3 where id=?", m["id"])
-            else:
+            else:      # no connection or Telegram is down: keep the message and try again, more and more rarely
                 self.d.x("update outbox set tries=tries+1 where id=?", m["id"])
-                await asyncio.sleep(3)
+                await asyncio.sleep(min(60, 3 * 2 ** min(m["tries"], 5)))
             await asyncio.sleep(.05)
 
     # ---------- live post in the chat
@@ -350,6 +377,13 @@ class Bot:
             await asyncio.sleep(20)
 
     async def posts(self):
+        while True:
+            try:
+                await self._posts()
+            except Exception:
+                log.exception("game post failed")
+
+    async def _posts(self):
         while True:
             await asyncio.sleep(3)
             chat = self.d.get("chat")

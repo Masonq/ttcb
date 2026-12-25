@@ -26,7 +26,7 @@ for u, x, w in ((10, "Хочу поиграть в среду вечером, bg
     d.x("insert into seeks(user,text,whenx,created) values(?,?,?,?)", u, x, w, now[0])
 L = c.create({"type": "practice", "title": "", "loc": 1, "start": now[0] + 700, "end": now[0] + 7900, "seats": 12, "fee": 500, "ask": 4, "auto": 1, "repeat": 0}, 0)
 for u in (1, 10, 11, 12, 13, 14, 15): c.join(L, u)
-for e in d.all("select id from entries where game=?", L): c.confirm(e["id"])
+d.x("update entries set confirm='yes' where game=?", L)
 now[0] += 720; c.d.x("update games set start=start-1500,\"end\"=\"end\"-1500 where id=?", L); now[0] = t0
 c.agree(c.score(L, 1, 10, 3, 1), 10); c.agree(c.score(L, 11, 1, 3, 2), 1); c.agree(c.score(L, 12, 13, 0, 3), 13); c.score(L, 14, 15, 3, 1); c.score(L, 12, 1, 3, 0)
 print("game", a, "live", L)

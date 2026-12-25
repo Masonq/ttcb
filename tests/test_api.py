@@ -69,3 +69,35 @@ def test_flow(c):
     assert c.get("/api/boot", headers=H(2)).json()["user"]["admin"] == 1
     assert c.delete(f"/api/admin/games/{i}", headers=ADM).status_code == 200
     assert c.post("/api/admin/locs", json={"name": "X", "map": "javascript:alert(1)"}, headers=ADM).status_code == 422
+
+
+def test_every_organiser_address_is_closed_for_players(c):
+    n = 0
+    for r in m.app.routes:
+        p = getattr(r, "path", "")
+        for k in getattr(r, "methods", None) or ():
+            if p.startswith("/api/admin") and k in ("GET", "POST", "PUT", "DELETE"):
+                u = p.replace("{gid}", "1").replace("{eid}", "1").replace("{mid}", "1").replace("{lid}", "1").replace("{uid}", "1").replace("{nick}", "a")
+                body = {"json": {"type": "practice", "loc": 1, "start": 1, "end": 2, "seats": 2, "fee": 0, "ask": 4, "on": True, "tables": 1, "a": 1, "b": 0, "name": "x", "do": "paid", "username": "abcde"}} if k in ("POST", "PUT") else {}
+                assert c.request(k, u, headers=H(970), **body).status_code == 403, (k, u)
+                assert c.request(k, u, **body).status_code == 401, (k, u)
+                n += 1
+    assert n > 15
+
+
+def test_chat_requests_are_limited_and_rating_can_be_unlinked(c):
+    for _ in range(3):
+        r = c.post("/api/seeks", json={"chat": True}, headers=H(971)).json()
+        c.delete(f"/api/seeks/{next(x['id'] for x in r if x['mine'])}", headers=H(971))
+    assert c.post("/api/seeks", json={"chat": True}, headers=H(971)).json()["error"] == "many_chat"
+    assert c.post("/api/seeks", json={}, headers=H(971)).status_code == 200
+    m.d.x("update users set club='zz' where id=971")
+    assert any(p["club"] for p in c.get("/api/admin/people", headers=ADM).json())
+    assert not any(p["club"] for p in c.delete("/api/admin/people/971/club", headers=ADM).json())
+
+
+def test_too_many_changes_a_minute():
+    m.HITS.clear()
+    for _ in range(60): m.calm(5)
+    with pytest.raises(m.Err): m.calm(5)
+    m.calm(6)

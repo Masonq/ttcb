@@ -1,6 +1,7 @@
 """Club rules: sign-up, reserve queue, confirmation, replacement. No Telegram and no HTTP here:
 messages go to the outbox table, app/bot.py delivers them."""
 import json
+import logging
 import time
 from datetime import timedelta
 from html import escape
@@ -8,11 +9,14 @@ from html import escape
 from .cards import DUEL, LOOK
 from .texts import hm, line, loc, stamp, t
 
+log = logging.getLogger("ttcb.core")
 H = 3600
 OFFER = 20           # minutes a reserve player has to confirm, unless the game says otherwise
 REPLY = 600          # seconds to answer about a score, then it counts
 ARGUE = 1800         # seconds to enter another score after saying no
 WINDOW = H           # asked at start-ask, answers are due one hour later
+LAST = 300           # in the last minutes before the start nobody is moved in automatically: there is no time to answer
+OFTEN = 5            # the same action on one game within an hour
 
 
 class Err(Exception):
@@ -54,13 +58,17 @@ class Core:
         return g["status"] == "open" and self.now() < g["start"]
 
     # ---------- messages
-    def say(self, uid, key, kb=None, admin=0, entry=None, match=None, duel=None, **k):
-        """kb: list of rows, each a list of [text_key, action] pairs; texts are resolved in the reader's language."""
+    def say(self, uid, key, kb=None, admin=0, entry=None, match=None, duel=None, tail=None, **k):
+        """kb: list of rows, each a list of [text_key, action] pairs; texts are resolved in the reader's language.
+        tail: what an organiser would get as a second message about the same event, added to their own."""
         if uid < 0:      # guest added by the organiser, has no Telegram
             return
         lang = self.d.val("select lang from users where id=?", uid) or "ru"
         a = {n: (v(lang) if callable(v) else v) for n, v in k.items()}
         html = t(lang, key, **{n: f"<b>{escape(str(v))}</b>" if n in ("g", "old", "who", "s") else escape(str(v)) for n, v in a.items()})
+        more = tail(lang) if tail and self.boss(uid) else ""
+        if more:
+            html += "\n\n" + escape(more)
         card = ""
         if key in DUEL and duel:
             card = {"key": key, "duel": duel}
@@ -72,7 +80,7 @@ class Core:
             card = {"key": key}
         card = card and json.dumps(card, ensure_ascii=False)
         rows = [[{"text": t(lang, x), "do": y} for x, y in row] for row in kb or []]
-        self.d.x("insert into outbox(user,text,kb,created,admin,entry,html,card,match) values(?,?,?,?,?,?,?,?,?)", uid, t(lang, key, **a), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry, html, card, match)
+        self.d.x("insert into outbox(user,text,kb,created,admin,entry,html,card,match) values(?,?,?,?,?,?,?,?,?)", uid, t(lang, key, **a) + (more and "\n\n" + more), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry, html, card, match)
 
     # ---------- a reply to someone who looks for a partner, from the app or from the club chat
     def reply(self, sid, uid):
@@ -93,9 +101,14 @@ class Core:
                 n = escape(u["name"])
                 self.d.x("update outbox set html=replace(html,?,?) where id=(select max(id) from outbox where user=?)", f"<b>{n}</b>", f'<b><a href="tg://user?id={uid}">{n}</a></b>', s["user"])
 
-    def admins(self, key, kb=None, **k):
+    def boss(self, uid):
+        return bool(self.d.val("select admin from users where id=?", uid))
+
+    def admins(self, key, kb=None, skip=(), **k):
+        """skip: organisers who already have their own message about it."""
         for u in self.d.all("select id from users where admin=1"):
-            self.say(u["id"], key, kb, admin=1, **k)
+            if u["id"] not in skip:
+                self.say(u["id"], key, kb, admin=1, **k)
 
     @staticmethod
     def _g(g):
@@ -119,37 +132,47 @@ class Core:
             if n and n < i:
                 self.say(e["user"], "shift", self._open(g), g=self._g(g), n=n)
 
-    def _enter(self, g, e, pos=None):
-        """Reserve entry e takes a place in the game."""
-        gid, now = g["id"], self.now()
+    def _until(self, g):
+        """When a player from the reserve has to answer; None while nobody is asked yet."""
+        now = self.now()
+        return max(min(now + (g["offer"] or OFFER) * 60, g["start"] - 60), now + 60) if g["asked"] else None
+
+    def _auto(self, g):
+        return self.is_open(g) and g["auto"] and self.now() < g["start"] - LAST
+
+    def _enter(self, g, e, pos=None, by=None, quiet=False):
+        """Reserve entry e takes a place in the game. quiet: the organisers have read it in the previous message."""
+        gid = g["id"]
         if pos is None:
             pos = (self.d.val("select max(pos) from entries where game=? and state='main'", gid) or 0) + 1
         live = g["asked"]
         guest = e["user"] < 0
-        until = min(now + (g["offer"] or OFFER) * 60, g["start"] - 60) if live and not guest else None
+        until = None if guest else self._until(g)
         self.d.x("update entries set state='main',pos=?,confirm=?,offer=?,late=0 where id=?", pos, ("yes" if guest else "wait") if live else "", until, e["id"])
         if until:
             self.say(e["user"], "offer", self._yn(e["id"]), entry=e["id"], g=self._g(g), ts=lambda l: stamp(l, e["ts"]), t=hm(until))
         else:
             self.say(e["user"], "in", self._open(g), g=self._g(g), t=hm(self.ask_at(g)))
-        self.admins("a_in", self._open(g), who=e["name"], ts=lambda l: stamp(l, e["ts"]), g=self._g(g), next=lambda l: t(l, "a_wait_t", t=hm(until)) if until else "")
+        if not quiet:
+            self.admins("a_in", self._open(g), skip=(e["user"], by), who=e["name"], ts=lambda l: stamp(l, e["ts"]), g=self._g(g), next=lambda l: t(l, "a_wait_t", t=hm(until)) if until else "")
         self.touch(gid)
 
     def _out(self, e, why):
         self.d.x("update entries set state='out',why=?,offer=null where id=?", why, e["id"])
         self.touch(e["game"])
 
-    def fill(self, gid):
+    def fill(self, gid, quiet=False):
         """Give free places to the reserve, first come first served."""
         g = self.game(gid)
-        if not (self.is_open(g) and g["auto"]):
+        if not self._auto(g):
             return
         before = self.people(gid, "reserve")
         while self.d.val("select count(*) from entries where game=? and state='main'", gid) < g["seats"]:
             r = self.people(gid, "reserve")
             if not r:
                 break
-            self._enter(g, r[0])
+            self._enter(g, r[0], quiet=quiet)
+            quiet = False      # only the first one has been named
         self._shift(g, before)
 
     def _next(self, g):
@@ -158,7 +181,10 @@ class Core:
         def f(l):
             if not r:
                 return t(l, "a_nores")
-            return t(l, "a_auto") if g["auto"] else t(l, "a_pick", who=r[0]["name"], ts=stamp(l, r[0]["ts"]))
+            a = {"who": r[0]["name"], "ts": stamp(l, r[0]["ts"])}
+            if not self._auto(g):
+                return t(l, "a_pick", **a)
+            return t(l, "a_auto", t=hm(self._until(g)), **a) if g["asked"] and r[0]["user"] > 0 else t(l, "a_auto0", **a)
         return f
 
     # ---------- player actions
@@ -169,6 +195,8 @@ class Core:
                 raise Err("closed")
             if self.mine(gid, uid):
                 raise Err("already")
+            if self.d.val("select count(*) from entries where game=? and user=? and ts>?", gid, uid, now - H) >= OFTEN:
+                raise Err("often")
             main, res = self.people(gid, "main"), self.people(gid, "reserve")
             full = len(main) >= g["seats"]
             late = [e for e in main if e["late"]] if g["auto"] and not res else []
@@ -176,7 +204,7 @@ class Core:
             # inside the confirmation window signing up is itself a confirmation
             yes = "yes" if g["asked"] and state == "main" else ""
             pos = (max([e["pos"] for e in main], default=0) + 1) if state == "main" else 0
-            eid = self.d.x("insert into entries(game,user,ts,state,pos,confirm) values(?,?,?,?,?,?)", gid, uid, now, state, pos, yes).lastrowid
+            eid = self.d.x("insert into entries(game,user,ts,state,pos,confirm,reminded) values(?,?,?,?,?,?,?)", gid, uid, now, state, pos, yes, int(self._soon(g, uid))).lastrowid
             self.touch(gid)
             if state == "main":
                 self.say(uid, "joined_now" if g["asked"] else "joined", self._open(g), g=self._g(g), t=hm(self.ask_at(g)))
@@ -200,13 +228,18 @@ class Core:
                 raise Err("closed")
             before = self.people(gid, "reserve")
             self._out(e, "removed" if by_admin else "left")
-            self.say(uid, "removed" if by_admin else "left", self._open(g), g=self._g(g))
+            nxt = self._next(g) if e["state"] == "main" and not by_admin else None
+            self.say(uid, "removed" if by_admin else "left", self._open(g), tail=nxt, g=self._g(g))
             if e["state"] == "main":
                 if not by_admin:
-                    self.admins("a_left", self._open(g), who=e["name"], g=self._g(g), next=self._next(g))
-                self.fill(gid)
+                    self.admins("a_left", self._open(g), skip=(uid,), who=e["name"], g=self._g(g), next=nxt)
+                self.fill(gid, quiet=not by_admin)
             else:
                 self._shift(g, before)
+
+    def _soon(self, g, uid):
+        """The reminder is near or already due: whoever has just answered needs no second message."""
+        return self.now() >= g["start"] - (self.d.val("select remind_h from users where id=?", uid) or 2) * H - 1800
 
     def confirm(self, eid, uid=None):
         """uid is None when the organiser confirms for a player."""
@@ -219,22 +252,22 @@ class Core:
                 raise Err("closed")
             if e["confirm"] == "yes":
                 return g["id"]
-            # whoever answers inside their own reminder window needs no second message
-            soon = self.now() >= g["start"] - (self.d.val("select remind_h from users where id=?", e["user"]) or 2) * H
-            self.d.x("update entries set confirm='yes',offer=null,late=0,reminded=? where id=?", int(soon), eid)
+            if not g["asked"]:      # an old button after the game was moved
+                raise Err("early")
+            self.d.x("update entries set confirm='yes',offer=null,late=0,reminded=? where id=?", int(self._soon(g, e["user"])), eid)
             self.touch(g["id"])
-            self.say(e["user"], "yes", self._open(g), g=self._g(g))
             m = self.people(g["id"], "main")
             y = sum(p["confirm"] == "yes" for p in m)
+            self.say(e["user"], "yes", self._open(g), tail=lambda l: t(l, "a_full" if y == len(m) == g["seats"] else "a_count", y=y, n=g["seats"]), g=self._g(g))
             if uid is not None:
                 if y == len(m) == g["seats"]:
-                    self.admins("a_all", self._open(g), g=self._g(g), y=y, n=g["seats"])
+                    self.admins("a_all", self._open(g), skip=(uid,), g=self._g(g), y=y, n=g["seats"])
                 else:
-                    self.admins("a_yes", self._open(g), who=e["name"], g=self._g(g), y=y, n=g["seats"])
+                    self.admins("a_yes", self._open(g), skip=(uid,), who=e["name"], g=self._g(g), y=y, n=g["seats"])
             return g["id"]
 
     # ---------- organiser actions
-    def promote(self, res_id, out_id=None):
+    def promote(self, res_id, out_id=None, by=None):
         """Put a chosen reserve player in: into a free place or instead of out_id."""
         with self.d.tx():
             e = self.d.one("select e.*,u.name from entries e join users u on u.id=e.user where e.id=?", res_id)
@@ -253,7 +286,7 @@ class Core:
                 pos = o["pos"]
             elif len(self.people(g["id"], "main")) >= g["seats"]:
                 raise Err("full")
-            self._enter(g, e, pos)
+            self._enter(g, e, pos, by)
             self._shift(g, before)
 
     @staticmethod
@@ -369,6 +402,8 @@ class Core:
             if uid == rival or not all((self.mine(gid, u) or {}).get("state") == "main" for u in (uid, rival)):
                 raise Err("not_in")
             self._res(mine, his)
+            if self.d.val("select count(*) from matches where game=? and state='off' and a=? and created>?", gid, uid, self.now() - H) >= OFTEN:
+                raise Err("often")
             live = self.d.one("select * from matches where game=? and state in ('wait','no') and ((a=? and b=?) or (a=? and b=?))", gid, uid, rival, rival, uid)
             if live:
                 if live["turn"] == uid:      # both wrote at the same time: this is the answer
@@ -437,17 +472,24 @@ class Core:
 
     def drop_score(self, mid):
         self.match(mid)
-        self.d.x("update matches set state='off',turn=null where id=?", mid)
+        self.d.x("update matches set state='off',turn=null,until=null where id=?", mid)
 
     # ---------- clock
     def tick(self):
         now = self.now()
         for m in self.d.all("select id,state,a,b from matches where state in ('wait','no') and until<=?", now):
-            with self.d.tx():
-                self._count(m["id"], [m["a"], m["b"]]) if m["state"] == "wait" else self._dispute(m["id"])
+            self._try(lambda: self._count(m["id"], [m["a"], m["b"]]) if m["state"] == "wait" else self._dispute(m["id"]))
         for row in self.d.all("select id from games where status='open'"):
+            self._try(lambda: self._tick(self.game(row["id"]), now))
+        self.d.x("delete from outbox where sent!=0 and created<?", now - 90 * 24 * H)
+
+    def _try(self, f):
+        """One broken row must not stop the clock for all the others."""
+        try:
             with self.d.tx():
-                self._tick(self.game(row["id"]), now)
+                f()
+        except Exception:
+            log.exception("tick")
 
     def _tick(self, g, now):
         gid = g["id"]
@@ -480,17 +522,19 @@ class Core:
         for e in self.people(gid, "main"):
             if e["confirm"] == "wait" and e["offer"] and now >= e["offer"]:
                 self._out(e, "expired")
-                self.say(e["user"], "expired", self._open(g), g=self._g(g))
-                self.admins("a_exp", self._open(g), who=e["name"], g=self._g(g), next=self._next(g))
-                self.fill(gid)
+                nxt = self._next(g)
+                self.say(e["user"], "expired", self._open(g), tail=nxt, g=self._g(g))
+                self.admins("a_exp", self._open(g), skip=(e["user"],), who=e["name"], g=self._g(g), next=nxt)
+                self.fill(gid, quiet=True)
         wait = [e for e in self.people(gid, "main") if e["confirm"] == "wait" and not e["offer"]]
         if not g["nudged"] and now >= g["deadline"] - 1800:
             self.d.x("update games set nudged=1 where id=?", gid)
             if wait and now < g["deadline"] - 300:
+                y, r = sum(e["confirm"] == "yes" for e in self.people(gid, "main")), len(self.people(gid, "reserve"))
                 for e in wait:
-                    self.say(e["user"], "nudge", self._yn(e["id"]), entry=e["id"], g=self._g(g), t=hm(g["deadline"]))
-                m = self.people(gid, "main")
-                self.admins("a_wait", self._open(g), g=self._g(g), y=sum(e["confirm"] == "yes" for e in m), n=g["seats"], who=", ".join(e["name"] for e in wait), r=len(self.people(gid, "reserve")))
+                    rest = ", ".join(x["name"] for x in wait if x["id"] != e["id"])
+                    self.say(e["user"], "nudge", self._yn(e["id"]), entry=e["id"], tail=lambda l: t(l, "a_rest", y=y, n=g["seats"], who=rest, r=r) if rest else t(l, "a_count", y=y, n=g["seats"]), g=self._g(g), t=hm(g["deadline"]))
+                self.admins("a_wait", self._open(g), skip={e["user"] for e in wait}, g=self._g(g), y=y, n=g["seats"], who=", ".join(e["name"] for e in wait), r=r)
         if not g["closed"] and now >= g["deadline"]:
             self.d.x("update games set closed=1 where id=?", gid)
             if wait:
@@ -507,26 +551,31 @@ class Core:
         gid = g["id"]
         res = self.people(gid, "reserve")
         # the latest sign-ups lose the place first if the reserve is shorter than the list of silent players
-        gone = sorted(wait, key=lambda e: -e["ts"])[:len(res)] if g["auto"] else []
+        gone = sorted(wait, key=lambda e: -e["ts"])[:len(res)] if self._auto(g) else []
         keep = [e for e in wait if e not in gone]
 
         def nxt(l):
-            if not g["auto"]:
+            if not self._auto(g):
                 return self._next(g)(l) if res else t(l, "a_late_keep")
-            return " ".join(([t(l, "a_late_auto")] if gone else []) + ([t(l, "a_late_keep")] if keep else []))
-        self.admins("a_late", self._open(g), g=self._g(g), who=", ".join(e["name"] for e in wait), next=nxt)
+            return " ".join(([t(l, "a_late_auto", who=", ".join(r["name"] for r in res[:len(gone)]), t=hm(self._until(g)))] if gone else []) + ([t(l, "a_late_keep")] if keep else []))
+
+        def tail(e):
+            rest = ", ".join(x["name"] for x in wait if x["id"] != e["id"])
+            return lambda l: (t(l, "a_silent", who=rest) + " " + nxt(l)) if rest else ""
+        self.admins("a_late", self._open(g), skip={e["user"] for e in wait}, g=self._g(g), who=", ".join(e["name"] for e in wait), next=nxt)
         for e, r in zip(gone, res):
             self._out(e, "late")
-            self.say(e["user"], "lost", self._open(g), g=self._g(g), t=hm(g["deadline"]))
-            self._enter(g, r, e["pos"])
+            self.say(e["user"], "lost", self._open(g), tail=tail(e), g=self._g(g), t=hm(g["deadline"]))
+            self._enter(g, r, e["pos"], quiet=True)
         self._shift(g, res)
         for e in keep:
             self.d.x("update entries set late=1 where id=?", e["id"])
-            self.say(e["user"], "late", self._yn(e["id"]), entry=e["id"], g=self._g(g))
+            self.say(e["user"], "late", self._yn(e["id"]), entry=e["id"], tail=tail(e), g=self._g(g))
 
     def _again(self, g):
         """Weekly game: same local time next week (survives the clock change)."""
-        d = loc(g["start"])
-        nx = (d.replace(tzinfo=None) + timedelta(days=7)).replace(tzinfo=d.tzinfo).timestamp()
-        if nx > self.now() + 600:
-            self.create({**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto", "offer")}, "repeat": 1, "start": nx, "end": nx + g["end"] - g["start"]}, g["by"] or 0)
+        d, k, nx = loc(g["start"]), 0, 0
+        while nx <= self.now() + 600:      # after a long stop of the server the series goes on from the nearest week
+            k += 7
+            nx = (d.replace(tzinfo=None) + timedelta(days=k)).replace(tzinfo=d.tzinfo).timestamp()
+        self.create({**{x: g[x] for x in ("type", "title", "loc", "seats", "fee", "ask", "auto", "offer")}, "repeat": 1, "start": nx, "end": nx + g["end"] - g["start"]}, g["by"] or 0)

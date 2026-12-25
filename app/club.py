@@ -90,6 +90,6 @@ class Club:
         while True:
             try:
                 await self.pull()
-            except (httpx.HTTPError, ValueError, TypeError) as e:
+            except Exception as e:
                 log.warning("club site: %s", type(e).__name__)
             await asyncio.sleep(EVERY)

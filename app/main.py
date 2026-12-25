@@ -79,7 +79,21 @@ def verify(raw, token=TOKEN, max_age=86400 * 2):
     return json.loads(p["user"])
 
 
-async def me(x_init: str = Header("", alias="X-Init"), x_dev: str = Header("", alias="X-Dev")):
+HITS = {}
+
+
+def calm(uid):
+    """No more than 60 changes a minute from one person."""
+    now = time.monotonic()
+    if len(HITS) > 2000:
+        HITS.clear()
+    h = HITS[uid] = [x for x in HITS.get(uid, ()) if x > now - 60]
+    if len(h) >= 60:
+        raise Err("often")
+    h.append(now)
+
+
+async def me(req: Request, x_init: str = Header("", alias="X-Init"), x_dev: str = Header("", alias="X-Dev")):
     if DEV and x_dev:
         f = json.loads(x_dev)
     else:
@@ -89,6 +103,8 @@ async def me(x_init: str = Header("", alias="X-Init"), x_dev: str = Header("", a
             f = None
     if not f:
         raise HTTPException(401, "auth")
+    if req.method != "GET" and not DEV:
+        calm(f["id"])
     u = bot.user(f, 1 if f.get("allows_write_to_pm") else None)
     return u
 
@@ -106,7 +122,7 @@ async def owner(u=Depends(admin)):
 
 
 def is_owner(u):
-    return (u["username"] or "").lower() in OWNERS
+    return bot.is_owner(u["id"])
 
 
 # ---------- shapes for the app
@@ -437,6 +453,8 @@ class Seek(BaseModel):
 async def add_seek(b: Seek, u=Depends(me)):
     if d.val("select count(*) from seeks where user=? and active=1 and created>?", u["id"], core.now() - 14 * 86400) >= 3:
         raise Err("too_many")
+    if b.chat and d.val("select count(*) from seeks where user=? and chat=1 and created>?", u["id"], core.now() - 86400) >= 3:
+        raise Err("many_chat")      # deleting and posting again must not flood the club chat
     if b.loc and not d.val("select 1 from locations where id=? and active=1", b.loc):
         raise Err("not_found")
     d.x("insert into seeks(user,text,days,parts,level,loc,created,chat,dirty) values(?,?,?,?,?,?,?,?,?)", u["id"], b.text.strip(),
@@ -517,7 +535,7 @@ async def entry(eid: int, b: Entry, u=Depends(admin)):
     if not e or e["state"] == "out":
         raise Err("not_found")
     if b.do == "promote":
-        core.promote(eid, b.instead)
+        core.promote(eid, b.instead, u["id"])
     elif b.do == "remove":
         core.leave(e["game"], e["user"], True)
     elif b.do == "confirm":
@@ -558,8 +576,17 @@ def _map(b):
 
 @app.get("/api/admin/people")
 async def people(u=Depends(admin)):
-    return d.all("select u.id,u.name,u.username,u.photo,u.dm,u.admin,u.id%6 hue,(select count(*) from entries e join games g on g.id=e.game where e.user=u.id and e.state='main' and g.status='done' and coalesce(e.came,1)=1) games,"
+    names = {p["id"]: p["name"] for p in club.get()["players"]}
+    rows = d.all("select u.id,u.club,u.name,u.username,u.photo,u.dm,u.admin,u.id%6 hue,(select count(*) from entries e join games g on g.id=e.game where e.user=u.id and e.state='main' and g.status='done' and coalesce(e.came,1)=1) games,"
                  "(select count(*) from entries e where e.user=u.id and (e.came=0 or e.why in ('late','expired'))) miss from users u where u.id>0 order by games desc,u.name")
+    return [{**r, "club": r["club"] and names.get(r["club"], "?")} for r in rows]
+
+
+@app.delete("/api/admin/people/{uid}/club")
+async def unlink(uid: int, u=Depends(admin)):
+    """Somebody has taken another player's line of the rating by mistake or as a joke."""
+    d.x("update users set club=null where id=?", uid)
+    return await people(u)
 
 
 @app.post("/api/admin/people/{uid}/admin")
