@@ -38,7 +38,7 @@ class Post(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.text, self.photos, self.ts, self.video, self.stack = [], [], 0, False, []
+        self.text, self.photos, self.ts, self.video, self.stack = [], [], 0, "", []
 
     @property
     def intext(self):
@@ -60,7 +60,8 @@ class Post(HTMLParser):
                 m = re.search(r"url\('([^']+)'\)", st)
                 if m:
                     self.photos.append(m[1])
-                self.video |= "video" in cls
+            if tag == "video" and "message_video" in cls and a.get("src"):
+                self.video = a["src"]
             if tag == "time" and a.get("datetime") and not self.ts:
                 self.ts = datetime.fromisoformat(a["datetime"]).timestamp()
             if self.intext:
@@ -115,6 +116,26 @@ class News:
         self.sizes = {}
         self.h = httpx.AsyncClient(timeout=25, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (TTCB club app)"})
 
+    async def clip(self, url, pid):
+        """The channel's own video, up to 15 MB; anything bigger stays a picture."""
+        f = self.dir / f"{pid}.mp4"
+        host = urlparse(url).hostname or ""
+        if f.exists() or not url.startswith("https://") or not host.endswith((".telesco.pe", ".cdn-telegram.org")):
+            return
+        part = f.with_suffix(".part")
+        async with self.h.stream("GET", url) as r:
+            size = 0
+            with open(part, "wb") as o:
+                async for b in r.aiter_bytes():
+                    size += len(b)
+                    if size > 15_000_000:
+                        break
+                    o.write(b)
+        if r.status_code == 200 and size <= 15_000_000:
+            part.rename(f)
+        else:
+            part.unlink(missing_ok=True)
+
     async def photo(self, url, name):
         host = urlparse(url).hostname or ""
         if not url.startswith("https://") or not host.endswith((".telesco.pe", ".cdn-telegram.org")):
@@ -146,7 +167,12 @@ class News:
                 names = json.loads(old["photos"]) if old else []
                 if len(names) != len(p["photos"]):
                     names = [x for i, u in enumerate(p["photos"]) if (x := await self.photo(u, f"{p['id']}_{i}.jpg"))]
-                self.d.x("insert into news(id,ts,text,photos,video) values(?,?,?,?,?) on conflict(id) do update set text=excluded.text,photos=excluded.photos", p["id"], p["ts"], p["text"], json.dumps(names), int(p["video"]))
+                if p["video"]:
+                    try:
+                        await self.clip(p["video"], p["id"])
+                    except httpx.HTTPError:
+                        pass
+                self.d.x("insert into news(id,ts,text,photos,video) values(?,?,?,?,?) on conflict(id) do update set text=excluded.text,photos=excluded.photos", p["id"], p["ts"], p["text"], json.dumps(names), int(bool(p["video"])))
             if posts:      # a post deleted in the channel disappears here too
                 lo, hi = posts[0]["id"], posts[-1]["id"]
                 ids = ",".join(str(p["id"]) for p in posts)
@@ -167,5 +193,5 @@ class News:
         out = []
         for r in self.d.all("select * from news order by id desc limit ?", n):
             ru, en = split(r["text"])
-            out.append({"id": r["id"], "ts": r["ts"], "text": tidy(ru if lang == "ru" else en), "photos": [[x, *z] for x in json.loads(r["photos"]) if (z := self.size(x))], "video": r["video"], "url": f"https://t.me/{self.ch}/{r['id']}"})
+            out.append({"id": r["id"], "ts": r["ts"], "text": tidy(ru if lang == "ru" else en), "photos": [[x, *z] for x in json.loads(r["photos"]) if (z := self.size(x))], "video": f"{r['id']}.mp4" if r["video"] and (self.dir / f"{r['id']}.mp4").exists() else "", "url": f"https://t.me/{self.ch}/{r['id']}"})
         return out

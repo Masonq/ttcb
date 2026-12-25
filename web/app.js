@@ -29,9 +29,12 @@ const chip=(k,s,on)=>`<button class="chip" data-k="${k}" aria-pressed="${!!on}">
 function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[data-i]').forEach(x=>x.textContent=t(x.dataset.i));$('#kt').placeholder=t('cmtph');
  $('#bb').ariaLabel=t('bot');$$('.back').forEach(b=>b.ariaLabel=t('back'));$$('#tabs button').forEach((b,i)=>b.ariaLabel=t(TABS[i]=='me'?'plays':TABS[i]))}
 
+/* the top row melts away before it reaches the clock */
+function fade(v){const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':''}
+
 /* ---------- navigation */
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];
- const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));el.scrollTop=0;$('#cap').classList.remove('on');
+ const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));if(cv.parentNode!=el)el.prepend(cv);el.scrollTop=0;fade(el);$('#cap').classList.remove('on');
  const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',v=='game'||v=='new'||v=='seek');
  if(tab>=0){tt=37+74*tab;if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
  if(TG)stack.length?tg.BackButton.show():tg.BackButton.hide();
@@ -56,7 +59,7 @@ function render(){if(!S)return;
   $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)+sw('n_new','calendar-event',t('n2'),u.n_new)}`+
   (u.admin?`<button class="next" data-n="admin" style="margin:26px 0 0"><span class="bt"><span><b style="font-size:24px;display:block;line-height:1.2">Админка</b><span style="display:block;margin-top:6px">Игры, игроки, локации, админы</span></span><span class="plus">${ic('settings')}</span></span></button>`:'')}
  if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
- if(view!='game')$('#cta').classList.remove('duo')}
+ if(view!='game')$('#cta').classList.remove('duo');watch()}
 function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='wait',dl=hm(g.deadline);
  $('#gt').textContent=hm(g.start);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
  const top=!g.open?'':ask?`<div class="ask"><b>${t('askh',{d:low(rel(g.start)||wd(g.start)),t:hm(g.start)})}</b>${m.late?t('askl'):t('asks',{t:hm(m.offer||g.deadline)})}</div>`:main&&g.live?`<div class="ask ok"><b>${t('okh')}</b>${t('oks')}</div>`:'';
@@ -85,12 +88,15 @@ async function sendSeek(e){busy=true;try{S.seeks=await api('seeks','POST',{text:
 /* ---------- club news */
 const plain=s=>s.replace(/\x02.*?\x03|\x04/g,''),head_=s=>plain(s).split('\n').map(x=>x.trim()).find(Boolean)||'TTCB';
 const rich=s=>s.split(/(\x02.*?\x03[^]*?\x04)/).map(x=>{const m=x.match(/^\x02(https?:.*?)\x03([^]*)\x04$/);return m?`<a href="${esc(m[1])}" target="_blank" rel="noopener">${esc(m[2])}</a>`:esc(x)}).join('');
-const src_=p=>'/n/'+esc(p[0]),pic=n=>{const p=n.photos[0];if(!p)return'<span class="ball"></span>';const i=`<img alt="" loading="lazy" src="${src_(p)}">`;return Math.abs(p[1]/p[2]-1.778)<.03?i:`<img class="bl_" alt="" loading="lazy" src="${src_(p)}"><img class="in_" alt="" loading="lazy" src="${src_(p)}">`};
+const src_=p=>'/n/'+esc(p[0]),clip=n=>`<video class="cl" muted loop playsinline preload="metadata" poster="${n.photos[0]?src_(n.photos[0]):''}" src="/n/${esc(n.video)}#t=0.01"></video>`;
+/* a card is either the photo or clip with a caption, or a drawn cover with the text on it */
+const card=n=>{const p=n.photos[0],ok=p&&(n.video||p[1]>=500),h=esc(head_(n.text)),d=dshort(n.ts);if(!ok)return`<button class="nc cv c${n.id%4}" data-nw="${n.id}" style="--bg:url(/s/art/c${n.id%4}.jpg?v=${V})"><b>${h}</b><small>${d}</small></button>`;
+ const w=!n.video&&Math.abs(p[1]/p[2]-1.778)<.03,m=n.video?clip(n):`<img alt="" loading="lazy" src="${src_(p)}">`;return`<button class="nc" data-nw="${n.id}"><span class="np ${w?'':'nr'}">${w?'':`<img class="bl_" alt="" src="${src_(p)}">`}${m}</span><span class="nt"><b>${h}</b><small>${d}</small></span></button>`};
 /* whole photos: one fills the width, several stand in a row of equal height */
 const album=P=>{const m=Math.max(...P.map(p=>p[1]/p[2]));return P.length==1?`<div class="ph"><img alt="" loading="lazy" width="${P[0][1]}" height="${P[0][2]}" src="${src_(P[0])}"></div>`:`<div class="ph many" style="--m:${m.toFixed(3)}">${P.map(p=>`<img alt="" loading="lazy" style="aspect-ratio:${p[1]}/${p[2]}" src="${src_(p)}">`).join('')}</div>`};
 const body=s=>{const i=s.indexOf('\n'),h=i<0?s:s.slice(0,i);return plain(h).length<90&&i>0?`<b>${rich(h)}</b>${rich(s.slice(i))}`:rich(s)};
-const strip=()=>S.news.length?`<div class="h" style="margin-top:22px"><h2>${t('news')}</h2><button class="mini" data-n="news">${t('allnews')}</button></div><div class="nw">${S.news.slice(0,8).map(n=>`<button class="nc" data-nw="${n.id}"><span class="np">${pic(n)}</span><b>${esc(head_(n.text))}</b><small>${dshort(n.ts)}</small></button>`).join('')}</div>`:'';
-function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).length>260,o=openN.has(n.id)||!long;return`<article class="post art" id="n${n.id}">${n.photos.length?album(n.photos):''}<div class="tx ${o?'':'cut'}">${body(n.text)}</div><div class="bt"><span class="mut">${when(n.ts)}</span>${o?`<button class="mini" data-u="${esc(n.url)}">${t('inch')}</button>`:`<button class="mini go" data-nm="${n.id}">${t('more')}</button>`}</div></article>`}).join('')}
+const strip=()=>S.news.length?`<div class="h" style="margin-top:22px"><h2>${t('news')}</h2><button class="mini" data-n="news">${t('allnews')}</button></div><div class="nw">${S.news.slice(0,8).map(card).join('')}</div>`:'';
+function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).length>260,o=openN.has(n.id)||!long;return`<article class="post art" id="n${n.id}">${n.video?`<div class="ph">${clip(n)}</div>`:n.photos.length?album(n.photos):''}<div class="tx ${o?'':'cut'}">${body(n.text)}</div><div class="bt"><span class="mut">${when(n.ts)}</span>${o?`<button class="mini" data-u="${esc(n.url)}">${t('inch')}</button>`:`<button class="mini go" data-nm="${n.id}">${t('more')}</button>`}</div></article>`}).join('')}
 
 /* ---------- admin home and staff */
 function adminHome(){const g=S.games.filter(g=>g.open),nav=(n,i,a,b)=>`<button class="set" data-n="${n}">${ic(i)}<span>${a}<br><small class="mut" style="font-weight:450">${b}</small></span>${ic('chevron-right')}</button>`;
@@ -98,6 +104,9 @@ function adminHome(){const g=S.games.filter(g=>g.open),nav=(n,i,a,b)=>`<button c
  `<div class="hint">${S.chat?'Чат клуба подключён: новые игры публикуются там сами. Чтобы сменить чат, напишите <b>/here</b> в другом.':`Чат клуба пока не подключён. Добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите в чате <b>/here</b>, тогда игры будут появляться там сами.`}</div>`+(g.length?`<h2>Ближайшие игры</h2>`+g.map(row).join(''):'')}
 function staffList(){const o=S.user.owner,L=staff;$('#sa').hidden=!o;$('#sc').textContent=L?`Всего: ${L.admins.length}`:'';
  $('#sl').innerHTML=!L?'<div class="sk"></div>':L.admins.map(p=>`<div class="p" style="--c:${C[p.hue]};grid-template-columns:48px minmax(0,1fr) auto"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">${p.username?'@'+esc(p.username):'без ника'}</span></div>${p.owner?'<span class="st">владелец</span>':o?`<button class="mini" id="sr" data-x="${p.id}">Снять</button>`:''}</div>`).join('')+L.wait.map(n=>`<div class="p" style="--c:var(--line);grid-template-columns:48px minmax(0,1fr) auto"><i style="color:var(--tx)">${esc(n[0].toUpperCase())}</i><div><b>@${esc(n)}</b><span class="mut">Станет админом, когда откроет бота</span></div>${o?`<button class="mini" id="si" data-x="${esc(n)}">Убрать</button>`:''}</div>`).join('')+(o?`<p class="mut" style="margin-top:16px">Админы создают игры, меняют составы, отмечают оплату и правят локации. Добавлять и снимать админов можете только вы.</p>`:'')}
+
+/* clips play only while they are on screen */
+const eye=new IntersectionObserver(l=>l.forEach(x=>{const v=x.target;x.isIntersecting&&!calm?v.play().catch(()=>{}):v.pause()}),{threshold:.35}),watch=()=>$$('.view.on .cl').forEach(v=>{if(!v.seen){v.seen=1;v.muted=true;eye.observe(v)}});
 
 /* ---------- organiser screens */
 const dl_=()=>[...Array(28)].map((_,i)=>key(Date.now()/1000+i*86400));
@@ -193,7 +202,7 @@ setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek'
 document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs'].includes(view))refresh()});
 
 /* the sheet scrolled under the phone's status bar: keep clock and Telegram buttons readable */
-const cap_=()=>{const v=$('#v-'+view);$('#cap').classList.toggle('on',v.scrollTop>v.querySelector('.head').offsetHeight-70)};app.addEventListener('scroll',cap_,true);
+const cap_=()=>{const v=$('#v-'+view);fade(v);$('#cap').classList.toggle('on',v.scrollTop>v.querySelector('.head').offsetHeight-70)};app.addEventListener('scroll',cap_,true);
 
 /* ---------- start */
 F={n:16,p:500};
