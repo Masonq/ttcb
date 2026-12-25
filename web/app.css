@@ -152,5 +152,8 @@ liq-pill{position:absolute;inset:0;pointer-events:none;z-index:0}liq-pill svg{wi
 .seg,.tb{position:relative}.seg button,.tb button,.tb>span{position:relative;z-index:1}.seg{padding:5px}
 .set span{line-height:1.3}
 .tgl{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-weight:600;font-size:15px}.tgl.full{width:100%;justify-content:space-between}
-.h.sub{margin:4px 0 10px}.h.sub output{font-size:20px}#rb{overflow:hidden;overflow:clip;overflow-clip-margin:80px;max-height:190px;transition:max-height .45s cubic-bezier(.2,1,.35,1),opacity .3s;padding-bottom:8px}#rb.shut{max-height:0;opacity:0;padding:0;pointer-events:none;overflow:hidden}
+.h.sub{margin:4px 0 10px}.h.sub output{font-size:20px}#rb{max-height:190px;transition:max-height .45s cubic-bezier(.2,1,.35,1),opacity .3s;padding-bottom:8px}#rb.shut{max-height:0;opacity:0;padding:0;pointer-events:none;overflow:hidden}.sl:active{z-index:3}
 .h output{white-space:nowrap;text-align:right}.tgl.full{order:5}
+.wheel[style]{grid-template-columns:var(--g);gap:2px;padding:0 6px;margin:0}.wheel[style] .wc span{font-size:18px;letter-spacing:-.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+.wheel[style] .wc span{font-size:17px;padding:0 1px}.head p:empty{display:none}.ask b:last-child{margin:0}
+.wheel[style] .wb{left:8px;right:8px}.wheel[style] .wc span{font-size:16.5px}.msg{max-width:none;margin-right:0}

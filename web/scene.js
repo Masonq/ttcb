@@ -5,7 +5,7 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let view='games',cur=null,F={},SL=[];
 const free=g=>Math.max(0,g.n-g.k);
 /* ---------- liquid scene ---------- */
-const cv=$('#gl'),gl=cv.getContext('webgl',{antialias:false,alpha:false,powerPreference:'high-performance'});
+let cv=$('#gl'),gl=null;
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255),P=hex('#F64A96'),W=hex('#F1ECEF'),K=hex('#1d1c1e'),I=hex('#5663C4'),O=hex('#FF9A4D');
 // each ball: x,y,radius,colour ; view height is 2 units
 const S={
@@ -56,16 +56,23 @@ void main(){vec2 u=vec2(2.*gl_FragCoord.x-R.x,2.*gl_FragCoord.y-2.*R.y+hh)/hh;
   o=k;}
  else if(mn<.016){vec3 q=vec3(u,mz);o=mix(col(q)*.86,o,smoothstep(0.,.016,mn));}
  gl_FragColor=vec4(o,1);}`;
-let U={},ok=false;
-if(gl){const mk=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(x));return x},p=gl.createProgram();
- gl.attachShader(p,mk(gl.VERTEX_SHADER,VS));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,FS));gl.linkProgram(p);ok=gl.getProgramParameter(p,gl.LINK_STATUS);
- if(ok){gl.useProgram(p);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.bindAttribLocation(p,0,'a');const a=gl.getAttribLocation(p,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);for(const n of['R','hh','t','gp','wob','g0','g1','gc','b','c'])U[n]=gl.getUniformLocation(p,n)}}
+let U={},ok=false,lostAt=0;
+/* The phone may take the GPU away from a page in the background. The canvas stays hidden (screen colour shows) until it can draw again. */
+function init(){U={};ok=false;gl=cv.getContext('webgl',{antialias:false,alpha:false});if(!gl||gl.isContextLost()){gone();return}
+ const mk=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS)&&!gl.isContextLost())console.error(gl.getShaderInfoLog(x));return x},p=gl.createProgram();
+ gl.attachShader(p,mk(gl.VERTEX_SHADER,VS));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,FS));gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS)){gone();return}
+ gl.useProgram(p);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);for(const n of['R','hh','t','gp','wob','g0','g1','gc','b','c'])U[n]=gl.getUniformLocation(p,n);
+ ok=true;lostAt=0;cv.style.visibility=''}
+function gone(){ok=false;lostAt=performance.now();cv.style.visibility='hidden'}
+function listen(){cv.addEventListener('webglcontextlost',e=>{if(e.target!=cv)return;e.preventDefault();gone()});cv.addEventListener('webglcontextrestored',e=>{if(e.target==cv){init();size();moving=performance.now()}})}
+/* the phone did not give it back by itself: start over on a new canvas */
+function revive(){const n=cv.cloneNode(false);n.removeAttribute('style');n.style.background=cv.style.background;ro.unobserve(cv);cv.replaceWith(n);cv=n;listen();init();size();ro.observe(cv);moving=performance.now()}
+listen();init();
 let q=Math.min(devicePixelRatio||1,2);
-let HH=400;
-const size=()=>{HH=($('.head')?.offsetHeight||360)+34;cv.width=cv.clientWidth*q|0;cv.height=cv.clientHeight*q|0;if(ok)gl.viewport(0,0,cv.width,cv.height)};
+let HH=400,moving=0;
+const size=()=>{HH=($('.head')?.offsetHeight||360)+34;cv.width=cv.clientWidth*q|0;cv.height=cv.clientHeight*q|0;if(ok)gl.viewport(0,0,cv.width,cv.height);moving=performance.now()};
 const ro=new ResizeObserver(()=>{size();edge();if(calm)draw(0)});ro.observe(cv);
-let moving=0;
-function ground(h,at){moving=performance.now();g0=gp>=1?g1:g1;g1=hex(h);gp=calm?1:0;gc=at||[0,-1];$('#app').style.setProperty('--gt',`rgb(${g1.map(c=>Math.min(255,Math.round(c*280.5)))})`);if(!ok)cv.style.background=h}
+function ground(h,at){moving=performance.now();g0=gp>=1?g1:g1;g1=hex(h);gp=calm?1:0;gc=at||[0,-1];$('#app').style.setProperty('--gt',`rgb(${g1.map(c=>Math.min(255,Math.round(c*280.5)))})`);}
 function scene(name,at){let s=S[name];if(name=='game'){const g=cur,k=(g.n-free(g))/g.n,r=.24+.36*k,tr=g.t;s={g:tr?'#3D4899':'#F64A96',b:[[.36,.24,r,tr?P:W],[-.34,.50,.13,tr?W:K],[-.10,.06,.10,tr?P:W],[.80,-.26,.09,tr?W:W],[-.62,.16,.07,tr?P:W]]}}
  s.b.forEach((b,i)=>{B[i].T=b;if(calm){B[i].x=b[0];B[i].y=b[1];B[i].r=b[2];B[i].c=[...b[3]]}else{B[i].vx+=(Math.random()-.5)*2.4;B[i].vy+=(Math.random()-.2)*2.2}});if(at)ground(s.g,at);wv+=.5;SL.forEach(x=>x.v==name&&x.sync());if(calm)draw(0)}
 
@@ -112,8 +119,9 @@ function draw(t){if(!ok)return;const bb=[],cc=[];for(const b of B){bb.push(b.x,b
  const idle=gp>=1&&performance.now()-moving>900,top=idle?Math.min(cv.height,Math.ceil(HH*q)):cv.height;gl.enable(gl.SCISSOR_TEST);gl.scissor(0,cv.height-top,cv.width,top);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.hh,HH*q);gl.uniform1f(U.t,t);gl.uniform1f(U.gp,gp);gl.uniform1f(U.wob,wob);gl.uniform3fv(U.g0,g0);gl.uniform3fv(U.g1,g1);gl.uniform2fv(U.gc,gc);gl.uniform4fv(U.b,bb);gl.uniform3fv(U.c,cc);gl.drawArrays(gl.TRIANGLES,0,3)}
 function drip(){const b=B[0];Object.assign(drop,{x:b.x-.12,y:b.y-b.r*.55,r:.115,vy:.05,c:[...b.c],on:1,mode:0})}
 function rain(){Object.assign(drop,{x:B[0].x,y:1.35,r:.13,vy:-.6,c:[...B[0].c],on:1,mode:1})}
-let last=0,next=2.2,slow=0,fr=0;
-function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;const raw=(ms-last)/1000,dt=Math.min(.033,raw||.016),t=ms/1000;last=ms;
+let revived=0,last=0,next=2.2,slow=0,fr=0;
+function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;if(ok&&gl.isContextLost())gone();if(!ok&&performance.now()-lostAt>(revived<5?700:15000)){revived++;revive()}else if(ok&&revived&&performance.now()-moving>5e3)revived=0;
+ const raw=(ms-last)/1000,dt=Math.min(.033,raw||.016),t=ms/1000;last=ms;
  if(++fr>20){slow=slow*.94+raw*.06;if(slow>.024&&q>.9){q*=.8;slow=.012;fr=0;size()}}
  gp=Math.min(1,gp+Math.min(.1,raw||.016)*1.25);wv+=((.012-wob)*60-wv*5)*dt;wob=Math.max(0,Math.min(.05,wob+wv*dt*.35));
  B.forEach((b,i)=>{const T=b.T;let x=T[0]+.035*Math.sin(t*.7+b.ph),y=T[1]+.045*Math.sin(t*.9+b.ph*2);
@@ -123,9 +131,10 @@ function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;const ra
   if(drop.mode&&drop.y<B[0].y+.1){drop.on=0;drop.r=0;drop.y=9;B[0].vy-=2.6;B[0].r+=.06;wv+=1.6}
   if(!drop.mode&&drop.y<-1.02){const a=cv.clientWidth/HH;ex=(drop.x/a+1)/2;ev+=250;drop.on=0;drop.y=9;drop.r=0}}
  else if(t>next){next=t+4.6;const v=$('#v-'+view);if(v&&v.scrollTop<60&&view!='game')drip()}
+ if(B.some(b=>!isFinite(b.x+b.y+b.r+b.vx+b.vy+b.c[0])))B.forEach(b=>Object.assign(b,{x:b.T[0],y:b.T[1],r:b.T[2],vx:0,vy:0,c:[...b.T[3]]}));if(!isFinite(wob+wv)){wob=.02;wv=0}
+ const v0=$('#v-'+view);if(!v0||v0.scrollTop<HH)draw(t%600);
  ev+=(-ea*260-ev*8.5)*dt;ea+=ev*dt;edge();SL.forEach(x=>x.v==view&&x.step(dt));
- tav+=((tt-ta)*420-tav*30)*dt;ta+=tav*dt;tbv+=((tt-tb)*170-tbv*21)*dt;tb+=tbv*dt;blob();
- const v=$('#v-'+view);if(!v||v.scrollTop<HH)draw(t%600)}
+ tav+=((tt-ta)*420-tav*30)*dt;ta+=tav*dt;tbv+=((tt-tb)*170-tbv*21)*dt;tb+=tbv*dt;blob()}
 const at=e=>{const r=cv.getBoundingClientRect();return[(2*(e.clientX-r.left)-r.width)/HH,-(2*(e.clientY-r.top)-HH)/HH]};
 $('#app').addEventListener('pointerdown',e=>{if(e.target.closest('.head')&&!e.target.closest('button')){ptr=at(e);wv+=.6}});
 addEventListener('pointermove',e=>{if(ptr)ptr=at(e)});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>ptr=null);

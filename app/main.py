@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import logging
+import mimetypes
 import os
 import re
 import time
@@ -14,7 +15,7 @@ from typing import Literal
 from urllib.parse import parse_qsl
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -416,6 +417,9 @@ def build():
 
 
 BUILD = build()
+PAGE = (WEB / "index.html").read_text()     # kept in memory: an update replaces the files a few seconds before the restart
+FILES = {f.relative_to(WEB).as_posix(): (f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+         for f in WEB.rglob("*") if f.is_file() and f.name != "index.html"}
 
 
 @app.get("/api/version")
@@ -425,7 +429,7 @@ async def version():
 
 @app.api_route("/", methods=["GET", "HEAD"])
 async def index(_: Request):
-    s = (WEB / "index.html").read_text().replace("__V__", BUILD).replace("__BOT__", bot.name or "")
+    s = PAGE.replace("__V__", BUILD).replace("__BOT__", bot.name or "")
     return HTMLResponse(s, headers={"Cache-Control": "no-store"})
 
 
@@ -437,4 +441,14 @@ class Assets(StaticFiles):
 
 
 app.mount("/n", Assets(directory=news.dir), name="n")
-app.mount("/s", Assets(directory=WEB), name="s")
+
+
+@app.api_route("/s/{path:path}", methods=["GET", "HEAD"])
+async def asset(path: str, v: str = ""):
+    if path not in FILES:
+        return Response(status_code=404)
+    if v and v != BUILD:     # a page of another release: never mix the two, load the page again
+        body, kind = (b"setTimeout(()=>location.reload(),400)", "text/javascript") if path.endswith(".js") else FILES[path]
+        return Response(body, media_type=kind, headers={"Cache-Control": "no-store"})
+    body, kind = FILES[path]
+    return Response(body, media_type=kind, headers={"Cache-Control": "public, max-age=31536000, immutable" if v else "no-cache"})
