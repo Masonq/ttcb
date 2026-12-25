@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .bot import Bot
+from .club import Club
 from .core import Core, Err
 from .db import DB
 from .news import News
@@ -39,6 +40,7 @@ if not TOKEN and not DEV:
 core = Core(DB(os.getenv("TTCB_DB", str(ROOT / "data" / "ttcb.db"))))
 d = core.d
 news = News(d, os.getenv("TTCB_NEWS", str(ROOT / "data" / "news")), os.getenv("CHANNEL", "ttc_belgrade"))
+club = Club(d, os.getenv("CLUB_SITE", "https://ttcb.up.railway.app"))
 bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip("/"), OWNERS)
 
 
@@ -46,7 +48,7 @@ bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip(
 async def life(_):
     jobs = [asyncio.create_task(bot.clock())]
     if TOKEN:
-        jobs += [asyncio.create_task(x()) for x in (bot.poll, bot.deliver, bot.posts, news.run)]
+        jobs += [asyncio.create_task(x()) for x in (bot.poll, bot.deliver, bot.posts, news.run, club.run)]
     yield
     for j in jobs:
         j.cancel()
@@ -296,6 +298,20 @@ async def inbox(u=Depends(me)):
             r["live"] = x["game"] if x and last == r["id"] else None
     d.x("update users set seen=? where id=?", core.now(), u["id"])
     return rows
+
+
+# ---------- rating and tournaments from the club's site
+@app.get("/api/club")
+async def get_club(_=Depends(me)):
+    return club.get()
+
+
+@app.get("/api/club/{tid}")
+async def get_tour(tid: str, _=Depends(me)):
+    t = await club.roster(tid)
+    if not t:
+        raise Err("not_found")
+    return t
 
 
 # ---------- looking for a partner

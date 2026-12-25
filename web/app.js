@@ -2,7 +2,7 @@
 {
 const tg=self.Telegram?.WebApp,TG=!!tg?.initData,app=$('#app'),V=document.body.dataset.v;
 const ic=n=>`<svg class="i"><use href="#${n}"/></svg>`,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const C=['#ffb3d3','#c9cff5','#ffd2a8','#e3dde0','#f7a1c5','#aeb8f0'],TABS=['games','pals','mine','me'];
+const C=['#ffb3d3','#c9cff5','#ffd2a8','#e3dde0','#f7a1c5','#aeb8f0'],TABS=['games','pals','club','mine','me'];
 const R_={h:2};let S=null,loc=0,stack=[],adm=false,openE=null,repl=null,busy=false,inbox=null,people=null,staff=null,Q=null,openN=new Set(),editL=null,tm;
 
 /* ---------- server */
@@ -39,10 +39,16 @@ function fade(v){const s=v.scrollTop,H=HH;
 let safe_=null;const SAFE=()=>safe_??=(parseFloat(getComputedStyle($('#v-games .head')).paddingTop)||18)-18;addEventListener('resize',()=>{safe_=null});if(TG)for(const e of['safeAreaChanged','contentSafeAreaChanged','fullscreenChanged'])tg.onEvent(e,()=>{safe_=null})
 
 /* ---------- navigation */
+/* while a screen is sliding in, a finger must not pull it: the page would hang in between and then jump into place */
+let held=null,heldT=0;
+function hold_(el){if(calm)return;held?.classList.remove('in_');held=el;el.classList.add('in_');clearTimeout(heldT);heldT=setTimeout(()=>{el.classList.remove('in_');if(held==el)held=null},720)}
+let early=false;
+app.addEventListener('touchstart',e=>{if(e.touches.length==1)early=!!held},{passive:true,capture:true});
+app.addEventListener('touchmove',e=>{if(early&&e.cancelable&&!e.target.closest('.tabs,.wc,.sl'))e.preventDefault()},{passive:false,capture:true});
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];
- const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));if(cv.parentNode!=el)el.prepend(cv);el.scrollTop=0;fade(el);$('#cap').classList.remove('on');
+ const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));if(cv.parentNode!=el)el.prepend(cv);el.scrollTop=0;fade(el);$('#cap').classList.remove('on');hold_(el);
  const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',['game','new','seek','score'].includes(v));
- if(tab>=0){tt=37+74*tab;if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
+ if(tab>=0){tt=$('#tabs').clientWidth/TABS.length*(tab+.5);if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
  if(TG)stack.length?tg.BackButton.show():tg.BackButton.hide();
  render();const p=e&&e.clientX!=null&&e.detail?at(e):[0,-1];scene({people:'me',locs:'pals',admin:'bot',staff:'me'}[v]||v,p);ex=.5;ev=calm?0:-170;edge()}
 function goBack(e){const v=stack.pop()||'games';if(v=='game'&&cur)openGame(cur.id,e,true);else goTo(v,e,true)}
@@ -66,7 +72,7 @@ function render(){if(!S)return;
   $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div>${u.won+u.lost?`<div><strong>${u.won}</strong>${plu('won',u.won)}</div><div><strong>${u.lost}</strong>${plu('lost',u.lost)}</div>`:''}</div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)}`;if(!SL.some(x=>x.held()))R_.h=u.remind_h;$('#l-r').textContent=t('n1h');$('#rb').classList.toggle('shut',!u.n_remind);SL.forEach(x=>x.v=='me'&&x.sync());
   $('#me2').innerHTML=sw('n_new','calendar-event',t('n2'),u.n_new)+(S.matches.length?`<h2>${t('matches')}</h2>`+S.matches.slice(0,10).map(m=>mrow(m)).join(''):'')+
   (u.admin?`<button class="next" data-n="admin" style="margin:26px 0 0"><span class="bt"><b style="font-size:24px">Админка</b><span class="plus">${ic('settings')}</span></span></button>`:'')}
- if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='score')scoreForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
+ if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='club')clubView();if(view=='tour')tourView();if(view=='seek')seekForm();if(view=='score')scoreForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo');watch()}
 function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='wait',dl=hm(g.deadline);
  $('#gt').textContent=span(g);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
@@ -86,6 +92,25 @@ function rowA(p,i,g){const st=!g.live?'':p.late?'late':p.confirm=='yes'?'yes':p.
  (o?`<div class="pa">${g.open?`<button class="mini ${repl==p.id?'go':''}" data-d="repl" data-id="${p.id}">Заменить</button>`:''}${g.open&&g.live&&p.confirm!='yes'?`<button class="mini" data-d="confirm" data-id="${p.id}">Придёт</button>`:''}${g.p?`<button class="tgl full" role="switch" aria-checked="${!!p.paid}" data-d="paid" data-id="${p.id}">Оплачено<liq-sw data-k="p${p.id}"></liq-sw></button>`:''}${!g.open?`<button class="tgl full" role="switch" aria-checked="${p.came!==0}" data-d="came" data-id="${p.id}">Пришёл<liq-sw data-k="c${p.id}"></liq-sw></button>`:''}${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${g.open?`<button class="mini" id="rm" data-x="${p.id}">Убрать</button>`:''}</div>`:'')}
 function cta(){const g=cur,m=g.me,b=$('#go');if(!g.open&&canScore(g)){$('#cta').classList.remove('duo');b.disabled=false;b.className='';b.textContent=t('addscore');return}const duo=!!(g.open&&m?.state=='main'&&m.confirm=='wait');$('#cta').classList.toggle('duo',duo);b.disabled=!g.open;$('#no').textContent=t('no');
  const f=free(g)&&!g.r;b.className=!g.open||duo?'':m?'in':f?'':'wait';b.textContent=g.on?t('live'):!g.open?t('closed'):duo?t('yes'):m?m.state=='main'?t('cancel'):t('exit',{n:m.pos}):f?t('join'):t('joinres')}
+
+/* ---------- rating and tournaments, mirrored from the club's site */
+let K=null,ctab='r',Tr=null,openC='',kAt=0;
+const hue=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return C[h%6]},letter=n=>esc((n||'?')[0].toUpperCase()),up_=d=>d?`<svg class="tr_ ${d>0?'u':'d'}" viewBox="0 0 10 8" aria-hidden="true"><path d="M5 0L10 8H0Z"/></svg>`:'';
+async function loadClub(force){if(!force&&K&&performance.now()-kAt<60000)return;kAt=performance.now();try{const k=await api('club');if(JSON.stringify(k)!=JSON.stringify(K)){K=k;if(view=='club')clubView()}}catch(x){kAt=0;if(!K)oops(x)}}
+/* the first three stand on drops: the winner in the middle and higher */
+const podium=(L,val)=>`<div class="pod">${[1,0,2].map(i=>{const p=L[i];return p?`<div class="pd p${i+1}"><i>${i+1}</i><b style="--l:${Math.max(...p.name.split(' ').map(w=>w.length))}">${esc(p.name)}</b><span>${val(p)}</span></div>`:'<div></div>'}).join('')}</div>`;
+function clubView(){$('#ch').textContent=t(ctab=='r'?'club':'tours');$('#cs').classList.toggle('b',ctab=='t');$$('#cs button').forEach(b=>{b.textContent=t(b.dataset.c=='r'?'club':'tours');b.setAttribute('aria-pressed',b.dataset.c==ctab)});
+ const rate=ctab=='r',q=$('#cq').value.trim().toLowerCase();$('#cq').hidden=!rate||!K?.players.length;$('#cq').placeholder=t('find');$('#cp').textContent=K?.ts&&Date.now()/1000-K.ts>5400?t('asof',{t:when(K.ts)}):K?.players.length?rate?(n=>n+' '+plu('people',n))(K.players.filter(p=>p.rank).length):(n=>n+' '+plu('tours',n))(K.tours.length):'';
+ if(!K||!K.players.length){$('#cpod').innerHTML='';$('#cl').innerHTML=K?empty(t('clubsoon')):'<div class="sk"></div>'.repeat(4);return}
+ if(rate){const A=K.players.filter(p=>p.name.toLowerCase().includes(q)),live=A.filter(p=>p.rank),old=A.filter(p=>!p.rank);$('#cpod').innerHTML=q?'':podium(live,p=>p.rating);
+  $('#cl').innerHTML=((q?live:live.slice(3)).map(prow).join('')+(old.length?`<h2>${t('inact')}</h2>`+old.map(prow).join(''):''))||empty(t('noone'))}
+ else{$('#cpod').innerHTML='';const next=K.tours.filter(x=>!x.done).reverse(),past=K.tours.filter(x=>x.done);
+  $('#cl').innerHTML=next.map(x=>`<button class="next t" data-t="${esc(x.id)}" style="margin-top:12px"><span class="bt"><b style="font-size:22px;line-height:1.2">${esc(x.name)}</b><span class="pill">${x.free?t('nfree',{n:x.free}):t('nofree')}</span></span><span class="bt" style="margin-top:22px"><span>${cap(rel(zoned(x.day,'12:00'))||wd(zoned(x.day,'12:00'),'long'))}, ${dlong(zoned(x.day,'12:00'))}</span><span>${x.n} ${t('of')} ${x.cap}</span></span></button>`).join('')+(next.length?`<h2>${t('past')}</h2>`:'<div style="height:12px"></div>')+past.map(x=>{const z=zoned(x.day,'12:00');return`<button class="row tr" data-t="${esc(x.id)}"><span class="day"><strong>${dnum(z)}</strong>${f_(z,{month:'short'}).replace('.','')}</span><span><b>${esc(x.name)}</b><small>${x.top[0]?`<span class="w1">1</span>${esc(x.top[0].name)}`:x.n+' '+plu('people',x.n)}</small></span>${ic('chevron-right')}</button>`}).join('')}}
+const prow=p=>{const o=openC==p.id,n=p.won+p.lost;return`<button class="p cr ${o?'open':''}" data-cp="${esc(p.id)}" aria-expanded="${o}" style="--c:${hue(p.name)}"><em>${p.rank||''}${p.rank&&p.move?`<s>${up_(p.move)}${Math.abs(p.move)}</s>`:''}</em><i>${letter(p.name)}</i><div><b>${esc(p.name)}</b><span class="mut">${p.tours} ${plu('tours',p.tours)}</span></div><span class="rt">${p.rating??t('norate')}${up_(p.trend=='up'?1:p.trend=='down'?-1:0)}</span></button>${o?`<div class="cx"><div><strong>${p.won}</strong>${plu('won',p.won)}</div><div><strong>${p.lost}</strong>${plu('lost',p.lost)}</div><div><strong>${n?Math.round(p.won/n*100)+'%':'0%'}</strong>${t('winrate')}</div></div>`:''}`};
+async function openTour(id,e){Tr={...K.tours.find(x=>x.id==id)};goTo('tour',e);try{const x=await api('club/'+id);if(Tr?.id==id){Tr=x;if(view=='tour')tourView()}}catch(y){oops(y)}}
+function tourView(){const x=Tr,z=zoned(x.day,'12:00');$('#th').textContent=x.name;$('#tp').textContent=`${cap(rel(z)||wd(z,'long'))}, ${dlong(z)}`+(x.done?'':', '+(x.free?low(t('nfree',{n:x.free})):low(t('nofree'))));
+ const top=new Map(x.top.map((p,i)=>[p.id||p.name,i+1])),L=x.list&&[...x.list].sort((a,b)=>(top.get(a.id)||top.get(a.name)||9)-(top.get(b.id)||top.get(b.name)||9)||(b.rating||0)-(a.rating||0));
+ $('#tl').innerHTML=(x.top.length?podium(x.top,p=>p.rating??''):'')+(L?L.length?`<h2${x.top.length?'':' style="margin-top:4px"'}>${t('members')} ${L.length}</h2>`+L.map((p,i)=>`<div class="p cr" style="--c:${hue(p.name)}"><em>${i+1}</em><i>${letter(p.name)}</i><div><b>${esc(p.name)}</b></div><span class="rt">${p.rating??t('norate')}</span></div>`).join(''):'':'<div class="sk"></div>'.repeat(3))+(x.url?`<button class="play" style="margin-top:20px" data-u="${esc(x.url)}">${t('onsite')}</button>`:'')}
 
 /* ---------- match scores */
 const canScore=g=>g.can&&g.me?.state=='main'&&(g.list?.length??g.k)>1;
@@ -219,7 +244,10 @@ app.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.
 
 /* ---------- events */
 app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(busy||!S)return;
- if(x=c('#tabs button,button[data-v]')){if(x.dataset.v!=view){tap();goTo(x.dataset.v,e)}}
+ if(x=c('#tabs button,button[data-v]')){if(x.dataset.v!=view){tap();goTo(x.dataset.v,e);if(x.dataset.v=='club')loadClub()}}
+ else if(x=c('#cs button')){if(ctab!=x.dataset.c){ctab=x.dataset.c;tap('light');wv+=.8;$('#v-club').scrollTop=0;clubView()}}
+ else if(x=c('[data-cp]')){openC=openC==x.dataset.cp?'':x.dataset.cp;tap();clubView()}
+ else if(x=c('[data-t]:not(#tb button)')){tap('light');openTour(x.dataset.t,e)}
  else if(x=c('[data-my]'))answer(+x.dataset.my,'yes',e);
  else if(x=c('[data-mn]'))answer(+x.dataset.mn,'no',e);
  else if(x=c('[data-mf]')){tap('light');openMatch(+x.dataset.mf)}
@@ -272,10 +300,10 @@ app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=t
  if(f.id=='sa'){const n=staff?.admins.length;staff=await api('admin/staff','POST',{username:$('#sn').value});f.reset();tap('success');render();say(staff.admins.length>n?'Админ добавлен':'Записал. Станет админом, когда откроет бота')}
  if(f.id=='gf'){cur=full(await api(`admin/games/${cur.id}/guest`,'POST',{name:$('#gn').value}));render();scene('game')}
  if(f.dataset.lf!=null){const d=Object.fromEntries(new FormData(f)),id=+f.dataset.lf,l=S.locs.find(l=>l.id==id);await api('admin/locs'+(id?'/'+id:''),id?'PUT':'POST',{...d,active:l?!!l.active:true});editL=null;await load();say('Сохранено')}}catch(x){oops(x)}busy=false});
-app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='ti')F.title=e.target.value});
+app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='cq')clubView();if(e.target.id=='ti')F.title=e.target.value});
 /* fresh data while the screen is open; a new release reloads the page by itself */
 const typing=()=>SL.some(x=>x.held())||document.activeElement?.matches?.('input,textarea')||armed;
-setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news','staff','score'].includes(view))refresh()},8000);
+setInterval(()=>{if(!document.hidden&&view=='club')loadClub();if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news','staff','score','club','tour'].includes(view))refresh()},8000);
 document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek','score'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs','score'].includes(view))refresh()});
 
 /* the sheet scrolled under the phone's status bar: keep clock and Telegram buttons readable */
@@ -291,7 +319,7 @@ if(TG){document.body.classList.add('tg');tg.ready();tg.expand();const theme=()=>
  const v=n=>tg.isVersionAtLeast(n);if(v('7.7'))tg.disableVerticalSwipes();if(v('6.1')){tg.setHeaderColor('#171717');tg.setBackgroundColor('#171717')}
  if(v('8.0')&&['ios','android'].includes(tg.platform))try{tg.requestFullscreen()}catch{}}
 const lc=(tg?.initDataUnsafe?.user?.language_code||navigator.language||'ru').slice(0,2);lang=['ru','uk','be','kk'].includes(lc)?'ru':['sr','hr','bs'].includes(lc)?'sr':'en';words();
-size();cv.style.background='#171717';$('#list').innerHTML='<div class="sk"></div>'.repeat(4);
+ta=tb=tt=$('#tabs').clientWidth/TABS.length/2;size();cv.style.background='#171717';$('#list').innerHTML='<div class="sk"></div>'.repeat(4);
 $('#v-games').classList.add('on');scene('games');gp=1;
 if(calm){edge();blob();draw(0)}else requestAnimationFrame(tick);
 const first=async n=>{try{await load();goTo('games');const q=new URLSearchParams(location.search).get('g')||(tg?.initDataUnsafe?.start_param||'').replace('g',''),n_=+q.replace(/^[ms]/,'');if(n_)if(q[0]=='m')openMatch(n_);else{await openGame(n_);if(q[0]=='s'&&canScore(cur)&&cur.list)startScore('new')}}catch(x){if(x?.error=='auth')return stub();if(n<6)setTimeout(()=>first(n+1),1500*(n+1));else oops(x)}};first(0);

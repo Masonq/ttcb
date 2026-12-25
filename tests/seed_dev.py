@@ -33,3 +33,5 @@ print("game", a, "live", L)
 import asyncio
 from app.news import News
 asyncio.run(News(d, "data/news", "ttc_belgrade").pull(2))
+from app.club import Club
+asyncio.run(Club(d, "https://ttcb.up.railway.app").pull())
