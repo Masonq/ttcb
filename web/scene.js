@@ -129,7 +129,7 @@ function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;if(ok&&g
  if(raw<.2&&performance.now()-moving>900&&fixed<2){fr++;slow+=raw;if(fr>=45){const a=slow/fr;fr=0;slow=0;if(before){if(a>before*.86){q=before_q;fixed=2;size()}before=0}else if(a>.024&&q>1.5){before=a;before_q=q;q=Math.max(1.5,q*.78);size()}else if(a<=.024)fixed+=.25}}
  gp=Math.min(1,gp+Math.min(.1,raw||.016)*1.25);wv+=((.012-wob)*60-wv*5)*dt;wob=Math.max(0,Math.min(.05,wob+wv*dt*.35));
  B.forEach((b,i)=>{const T=b.T;let x=T[0]+.035*Math.sin(t*.7+b.ph),y=T[1]+.045*Math.sin(t*.9+b.ph*2);
-  if(ptr&&(i==1||i==2)){x=ptr[0]+(i-1.5)*.16;y=ptr[1]+.05}
+  if(ptr&&ptr.i===i){x=ptr[0]+ptr.dx;y=ptr[1]+ptr.dy}else if(ptr&&ptr.i<0&&(i==1||i==2)){x=ptr[0]+(i-1.5)*.16;y=ptr[1]+.05}
   const k=i?46:34,z=i?6.5:5.2;b.vx+=((x-b.x)*k-b.vx*z)*dt;b.vy+=((y-b.y)*k-b.vy*z)*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.r+=(T[2]-b.r)*Math.min(1,dt*5);b.c=b.c.map((c,j)=>c+(T[3][j]-c)*Math.min(1,dt*7))});
  if(drop.on){drop.vy-=(drop.mode?3.4:drop.y>B[0].y-B[0].r-.16?.9:5.2)*dt;drop.y+=drop.vy*dt;
   if(drop.mode&&drop.y<B[0].y+.1){drop.on=0;drop.r=0;drop.y=9;B[0].vy-=2.6;B[0].r+=.06;wv+=1.6}
@@ -140,8 +140,11 @@ function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;if(ok&&g
  ev+=(-ea*260-ev*8.5)*dt;ea+=ev*dt;edge();SL.forEach(x=>x.v==view&&x.step(dt));
  tav+=((tt-ta)*420-tav*30)*dt;ta+=tav*dt;tbv+=((tt-tb)*170-tbv*21)*dt;tb+=tbv*dt;blob()}
 const at=e=>{const r=cv.getBoundingClientRect();return[(2*(e.clientX-r.left)-r.width)/HH,-(2*(e.clientY-r.top)-HH)/HH]};
-$('#app').addEventListener('pointerdown',e=>{if(e.target.closest('.head')&&!e.target.closest('button')){ptr=at(e);wv+=.6}});
-addEventListener('pointermove',e=>{if(ptr)ptr=at(e)});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>ptr=null);
+/* a finger on a ball drags that ball and the page stands still; past the balls the page scrolls as usual */
+const ball=p=>{let k=-1,m=.05;B.forEach((b,i)=>{const d=Math.hypot(p[0]-b.x,p[1]-b.y)-b.r;if(d<m){m=d;k=i}});return k},inHead=e=>e.target.closest('.head')&&!e.target.closest('button');
+$('#app').addEventListener('touchstart',e=>{if(inHead(e)&&e.touches.length==1&&e.cancelable&&ball(at(e.touches[0]))>=0)e.preventDefault()},{passive:false});
+$('#app').addEventListener('pointerdown',e=>{if(!inHead(e))return;const p=at(e),i=ball(p);ptr=p;ptr.i=i;if(i>=0){ptr.dx=B[i].x-p[0];ptr.dy=B[i].y-p[1];tap('soft')}wv+=.6});
+addEventListener('pointermove',e=>{if(ptr){const p=at(e);p[0]=Math.max(-1.1,Math.min(1.1,p[0]));p[1]=Math.max(-1,Math.min(1.1,p[1]));ptr=Object.assign(p,{i:ptr.i,dx:ptr.dx,dy:ptr.dy})}});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>ptr=null);
 
 
 /* ---------- drop sliders ---------- */
@@ -151,7 +154,9 @@ function slider(id,key,min,max,step,marks,fmt,opt={}){const obj=opt.obj||(()=>F)
  el.innerHTML=`<svg aria-hidden="true"><rect class="tr" x="${M-10}" y="${Y-6}" height="12" rx="6"/><g></g><path class="fi"/><ellipse class="fi"/><text></text></svg>`;
  const S_=el.firstChild,rect=S_.querySelector('rect'),dots=S_.querySelector('g'),path=S_.querySelector('path'),txt=S_.lastChild,th=S_.querySelector('ellipse');
  const X=n=>M+(n-min)/(max-min)*(w-2*M),V=p=>Math.max(min,Math.min(max,min+Math.round((p-M)/(w-2*M)*(max-min)/step)*step));
- const lay=()=>{w=el.clientWidth||300;rect.setAttribute('width',Math.max(0,w-2*M+20));dots.innerHTML=marks.map(m=>`<circle class="dt" cx="${X(m)}" cy="${Y}" r="2.5" data-n="${m}"/><text class="lb" x="${X(m)}" y="93">${opt.lab?opt.lab(m):m||'0'}</text>`).join('')};
+ const lay=()=>{w=el.clientWidth||300;rect.setAttribute('width',Math.max(0,w-2*M+20));dots.innerHTML=marks.map(m=>`<circle class="dt" cx="${X(m)}" cy="${Y}" r="2.5" data-n="${m}"/><text class="lb" x="${X(m)}" y="93">${opt.lab?opt.lab(m):m||'0'}</text>`).join('');
+  /* a long word under the first or the last mark steps inside, so it never leans on the edge of the card */
+  dots.querySelectorAll('.lb').forEach(e=>{const h=(e.getComputedTextLength?.()||e.textContent.length*7.4)/2+24;e.setAttribute('x',Math.max(h,Math.min(w-h,+e.getAttribute('x'))))})};
  const paint=()=>{const n=obj()[key];txt.textContent=opt.txt?opt.txt(n):n;if(o.textContent!=fmt(n)){o.textContent=fmt(n);if(!calm&&was!==null)o.animate([{transform:`translateY(${n>was?9:-9}px)`,opacity:.35},{transform:'none',opacity:1}],{duration:190,easing:'cubic-bezier(.2,1.3,.4,1)'})}was=n;
   dots.querySelectorAll('.dt').forEach(d=>{d.setAttribute('r',+d.dataset.n==n?0:2.5)});el.setAttribute('aria-valuemin',min);el.setAttribute('aria-valuemax',max);el.setAttribute('aria-valuenow',n);el.setAttribute('aria-valuetext',fmt(n));
   if(id=='n'&&view=='new'){B[0].T=[.40,.30,.24+.30*(n-min)/(max-min),W]}else if(id=='p'&&view=='new')B[1].T=[-.10,.40,.09+.17*n/max,P]};

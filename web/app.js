@@ -33,7 +33,10 @@ function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[da
 function fade(v){const s=v.scrollTop,H=HH;
  /* pulled down: the liquid stretches to the top edge; pulled up: the space below keeps the sheet's colour */
  zoom=s<0?1-s/H:1;cv.style.transform=s<0?`translateY(${s}px)`:'';app.classList.toggle('dn',s>0);
- const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':''}
+ const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':'';
+ /* the title goes out before it touches Telegram's own buttons */
+ const b=h.nextElementSibling;if(b){const y=b.offsetTop-s-SAFE();b.style.opacity=s>0?Math.max(0,Math.min(1,(y-4)/34)):''}}
+let safe_=null;const SAFE=()=>safe_??=(parseFloat(getComputedStyle($('#v-games .head')).paddingTop)||18)-18;addEventListener('resize',()=>{safe_=null});if(TG)for(const e of['safeAreaChanged','contentSafeAreaChanged','fullscreenChanged'])tg.onEvent(e,()=>{safe_=null})
 
 /* ---------- navigation */
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];

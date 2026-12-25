@@ -170,3 +170,9 @@ liq-pill{position:absolute;inset:0;pointer-events:none;z-index:0}liq-pill svg{wi
 .mf.one{min-height:0;justify-content:center;margin-top:-4px}.mf.one .mut{flex:none}.mf:not(.one){margin-top:2px}
 .rv{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:8px 12px 2px;scroll-snap-type:x proximity;scroll-padding:16px}.rv::-webkit-scrollbar{display:none}.rv .seat{flex:0 0 64px;scroll-snap-align:start}.duel{margin-top:14px}
 .sl,.sl *,.wheel,.wheel *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.head{padding-left:16px;padding-right:16px}.row{padding-right:18px}
+.mt.ed .mf{flex-wrap:wrap}.mt.ed .mf .mut:empty{display:none}.mt.ed .mf .mut{flex:1 0 100%;text-align:center}.mt.ed .mf .mini{flex:1;text-align:center}
+.dl i{width:48px;height:48px}.dl{grid-template-columns:minmax(0,1fr) 48px 48px minmax(0,1fr)}.dl span{padding:0 8px}
+@media(max-width:350px){.seats{grid-template-columns:repeat(4,minmax(0,1fr))}.mini{padding:0 13px}}
+.cta.duo button{font-size:18px;padding:0 10px}.cta.duo #no{width:42%}.cta.duo #go{width:58%}
+@media(max-width:350px){.cta.duo button{font-size:15.5px;padding:0 6px}.wheel[style] .wc span{font-size:15px}.h h2,.h output{font-size:21px}.tb strong{font-size:27px}}
