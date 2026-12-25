@@ -185,8 +185,8 @@ function seekForm(){const D=dl_().slice(0,14),LL=[{id:0,name:t('anyloc')},...S.l
  col('kd',[t('anyday'),t('weekdays'),t('weekend'),...D.map(d=>{const s=zoned(d,'12:00');return rel(s)||cap(wd(s))+', '+dnum(s)})],Math.max(0,K.indexOf(Q.day)),i=>{Q.day=K[i];wv+=.12},fresh);
  col('kp',[t('anytime'),t('pm'),t('pd'),t('pe')],PARTS.indexOf(Q.part),i=>{Q.part=PARTS[i];wv+=.12},fresh);
  col('kl',LL.map(l=>l.name),Math.max(0,LL.findIndex(l=>l.id==Q.loc)),i=>{Q.loc=LL[i].id;wv+=.12},fresh);fresh=0;
- SL.forEach(x=>x.v=='seek'&&x.sync());const b=$('#go');b.className='';b.disabled=false;b.textContent=t('pubseek')}
-async function sendSeek(e){busy=true;try{S.seeks=await api('seeks','POST',{text:$('#kt').value,days:Q.day=='any'?[]:Q.day=='wk'?Q.D.filter(d=>!wkend(d)):Q.day=='we'?Q.D.filter(wkend):[Q.day],parts:Q.part?[Q.part]:[],level:String(Q.level),loc:Q.loc||null});S.raw='';tap('success');$('#kt').value='';stack=[];goTo('pals',e);$('.post')?.classList.add('new');say(t('t_seek'))}catch(x){oops(x)}busy=false}
+ SL.forEach(x=>x.v=='seek'&&x.sync());$('#kc').hidden=!S.chat;$('#kc').setAttribute('aria-checked',!!Q.chat);const b=$('#go');b.className='';b.disabled=false;b.textContent=t('pubseek')}
+async function sendSeek(e){busy=true;try{S.seeks=await api('seeks','POST',{text:$('#kt').value,days:Q.day=='any'?[]:Q.day=='wk'?Q.D.filter(d=>!wkend(d)):Q.day=='we'?Q.D.filter(wkend):[Q.day],parts:Q.part?[Q.part]:[],level:String(Q.level),loc:Q.loc||null,chat:!!(S.chat&&Q.chat)});S.raw='';tap('success');$('#kt').value='';stack=[];goTo('pals',e);$('.post')?.classList.add('new');say(t(S.chat&&Q.chat?'t_seekc':'t_seek'))}catch(x){oops(x)}busy=false}
 
 /* ---------- club news */
 const plain=s=>s.replace(/\x02.*?\x03|\x04/g,''),head_=s=>plain(s).split('\n').map(x=>x.trim()).find(Boolean)||'TTCB';
@@ -204,7 +204,7 @@ function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).
 /* ---------- admin home and staff */
 function adminHome(){const g=S.games.filter(g=>g.open||g.on),nav=(n,i,a)=>`<button class="set" data-n="${n}">${ic(i)}<span>${a}</span>${ic('chevron-right')}</button>`;
  $('#ad').innerHTML=`<button class="next" data-n="new" style="margin:4px 0 14px"><span class="bt"><b style="font-size:24px">Создать игру</b><span class="plus">${ic('plus')}</span></span></button>`+nav('staff','user-plus','Админы')+nav('people','users','Игроки')+nav('cash','cash','Касса')+nav('locs','map-pin','Локации')+
- (S.chat?'':`<div class="hint">Чтобы игры появлялись в чате клуба, добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите <b>/here</b></div>`)+(g.length?`<h2>Ближайшие игры</h2>`+g.map(row).join(''):'')}
+ (S.chat?`<h2>Чат клуба</h2><button class="set" id="dg" role="switch" aria-checked="${!!S.digest}" style="border:0">${ic('trophy')}<span>Итоги недели<br><small class="mut" style="font-weight:450">По воскресеньям в 19:00</small></span><liq-sw data-k="dg"></liq-sw></button><button class="mini full" id="dgp">Прислать мне пример</button>`:`<div class="hint">Чтобы игры появлялись в чате клуба, добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите <b>/here</b></div>`)+(g.length?`<h2>Ближайшие игры</h2>`+g.map(row).join(''):'')}
 function staffList(){const o=S.user.owner,L=staff;$('#sa').hidden=!o;$('#sc').textContent=L?`Всего: ${L.admins.length}`:'';
  $('#sl').innerHTML=!L?'<div class="sk"></div>':L.admins.map(p=>`<div class="p" style="--c:${C[p.hue]};grid-template-columns:48px minmax(0,1fr) auto"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">${p.username?'@'+esc(p.username):'без ника'}</span></div>${p.owner?'<span class="st">владелец</span>':o?`<button class="mini" id="sr" data-x="${p.id}">Снять</button>`:''}</div>`).join('')+L.wait.map(n=>`<div class="p" style="--c:var(--line);grid-template-columns:48px minmax(0,1fr) auto"><i style="color:var(--tx)">${esc(n[0].toUpperCase())}</i><div><b>@${esc(n)}</b><span class="mut">ещё не открыл бота</span></div>${o?`<button class="mini" id="si" data-x="${esc(n)}">Убрать</button>`:''}</div>`).join('')}
 
@@ -308,7 +308,7 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(c('.back'))goBack(e);
  else if(c('#bb'))openBox(e);
  else if(c('#toast'))$('#toast').classList.remove('on');
- else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new'){blank();fresh=1}if(v=='seek'){Q={day:'any',part:'',loc:0,level:2};fresh=1}if(v=='news')openN.clear();if(v=='staff'){staff=null;api('admin/staff').then(x=>{staff=x;render()}).catch(oops)}if(v=='cash'){cash_=null;api('admin/cash').then(k=>{cash_=k;if(view=='cash')cashView()}).catch(oops)}if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new'){side='h';spin(1)}}
+ else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new'){blank();fresh=1}if(v=='seek'){Q={day:'any',part:'',loc:0,level:2,chat:1};fresh=1}if(v=='news')openN.clear();if(v=='staff'){staff=null;api('admin/staff').then(x=>{staff=x;render()}).catch(oops)}if(v=='cash'){cash_=null;api('admin/cash').then(k=>{cash_=k;if(view=='cash')cashView()}).catch(oops)}if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new'){side='h';spin(1)}}
  else if(x=c('#no')){if(arm(x))leave()}
  else if(x=c('#go')){if(view=='new')save(e);else if(view=='seek')sendSeek(e);else if(view=='score')sendScore(e);else if(!cur?.open){if(canScore(cur)&&cur.list){tap('light');startScore('new',null,e)}}else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
  else if(c('#adm')){adm=!adm;openE=repl=null;tap();x=c('#adm');x.setAttribute('aria-checked',adm);render()}
@@ -333,6 +333,9 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(x=c('[data-p]')){busy=true;try{S.seeks=await api(`seeks/${x.dataset.p}/reply`,'POST');tap('success');render();$('#v-pals').scrollTo({top:0,behavior:calm?'auto':'smooth'});B[0].T=[-.06,.24,.40,W];B[1].T=[.26,.28,.42,P];wv+=1.6;setTimeout(()=>view=='pals'&&scene('pals'),2600)}catch(y){oops(y)}busy=false}
  else if(x=c('#ds')){if(arm(x)){try{S.seeks=await api('seeks/'+x.dataset.x,'DELETE');render()}catch(y){oops(y)}}}
  else if(x=c('[data-sw]')){const k=x.dataset.sw,on=k=='anim'?calm:!S.user[k];S.user[k]=on;if(k=='anim'){animAt=performance.now();setCalm(!on);leanOn()}x.setAttribute('aria-checked',on);if(k=='n_remind')$('#rb').classList.toggle('shut',!on);tap();api('me','POST',{[k]:on}).catch(oops)}
+ else if(c('#kc')){Q.chat=+!Q.chat;tap();c('#kc').setAttribute('aria-checked',!!Q.chat)}
+ else if(x=c('#dg')){S.digest=!S.digest;tap();x.setAttribute('aria-checked',S.digest);api('admin/digest','POST',{on:S.digest}).catch(oops)}
+ else if(c('#dgp')){busy=true;try{await api('admin/digest/preview','POST');tap('success');say('Отправил вам в чат с ботом')}catch(y){oops(y)}busy=false}
  else if(c('#nr')){F.auto=+!F.auto;tap('light');form()}
  else if(c('#rp')){F.repeat=+!F.repeat;tap();form()}
  else if(x=c('#tb button')){if(side!=x.dataset.t){side=x.dataset.t;tap('light');times();spin()}}
@@ -378,7 +381,7 @@ app.addEventListener('touchend',e=>{const a=document.activeElement;if(fld(a)&&do
 app.addEventListener('touchmove',e=>{const a=document.activeElement;if(fld(a)&&a.matches(seekF)&&down&&Math.abs(e.touches[0].clientY-down.y)>28)a.blur()},{passive:true});
 
 /* ---------- start */
-F={n:16,p:500,ask:4,offer:20};Q={day:'any',part:'',loc:0,level:2};
+F={n:16,p:500,ask:4,offer:20};Q={day:'any',part:'',loc:0,level:2,chat:1};
 SL.push(slider('n','n',2,40,1,[2,8,16,24,32,40],n=>n+' '+plu('spots',n,'ru')),slider('p','p',0,3000,100,[0,500,1000,2000,3000],n=>n?n+' RSD':'Бесплатно'),
  slider('a','ask',2,8,1,[2,4,6,8],n=>`за ${n} ${plu('hours',n,'ru')}`),slider('o','offer',5,60,5,[5,20,40,60],n=>n+' мин'),
  slider('r','h',1,6,1,[1,2,3,4,5,6],n=>t('before',{n:n+' '+plu('hours',n)}),{v:'me',obj:()=>R_,done:h=>{S.user.remind_h=h;api('me','POST',{remind_h:h}).catch(oops)}}),

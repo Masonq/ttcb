@@ -79,7 +79,8 @@ def paint(bg, label, big, lines):
         d.text((60, y), s, font=f, fill=ink, anchor="ls")
         y -= 58
     if big:
-        d.text((52, y - 18), big, font=fit(d, big, 210, 760, 640, 90), fill=ink, anchor="ls")
+        f = fit(d, big, 210, 760, 640, 90)
+        d.text((52, y - max(18, f.getbbox(big, anchor="ls")[3] - 14)), big, font=f, fill=ink, anchor="ls")      # room for the tails of letters
     b = io.BytesIO()
     im.save(b, "JPEG", quality=90, subsampling=0)
     return b.getvalue()
@@ -171,3 +172,28 @@ def paint_story(lang, me, rival, my, his, start, place, bot):
     b = io.BytesIO()
     im.save(b, "JPEG", quality=91, subsampling=0)
     return b.getvalue()
+
+
+def week_card(games, players, matches, labels):
+    """Three numbers of the week, each on its own drop."""
+    v = (games, players, matches, tuple(labels))
+
+    def make():
+        im = back("week").copy()
+        d = ImageDraw.Draw(im)
+        lg, m = logo(96)
+        im.paste(lg, (56, 40), m)
+        d.text((176, 88), "Итоги недели", font=font(46, 680), fill=WHITE, anchor="lm")
+        for x, y, n, s, size, w in ((270, 356, games, labels[0], 150, 250), (650, 326, players, labels[1], 190, 290), (1014, 360, matches, labels[2], 150, 240)):
+            d.text((x, y), str(n), font=fit(d, str(n), size, 760, w, 80), fill=INK, anchor="mm")
+            d.text((x, y + size * .68), s, font=font(34, 620), fill=INK, anchor="mm")
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=90, subsampling=0)
+        return b.getvalue()
+    return hashlib.sha256(repr((VER, "week", v)).encode()).hexdigest()[:24], make
+
+
+def look_card(name, lines):
+    """A request for a partner in the club chat."""
+    v = (name.split(" ")[0][:14], tuple(lines))
+    return hashlib.sha256(repr((VER, "look", v)).encode()).hexdigest()[:24], lambda: paint("indigo", "Ищу партнёра", v[0], list(v[1]))

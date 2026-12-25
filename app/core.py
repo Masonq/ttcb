@@ -74,6 +74,25 @@ class Core:
         rows = [[{"text": t(lang, x), "do": y} for x, y in row] for row in kb or []]
         self.d.x("insert into outbox(user,text,kb,created,admin,entry,html,card,match) values(?,?,?,?,?,?,?,?,?)", uid, t(lang, key, **a), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry, html, card, match)
 
+    # ---------- a reply to someone who looks for a partner, from the app or from the club chat
+    def reply(self, sid, uid):
+        s = self.d.one("select * from seeks where id=? and active=1 and created>?", sid, self.now() - 14 * 24 * H)
+        if not s:
+            raise Err("gone")
+        if s["user"] == uid:
+            raise Err("own")
+        if self.d.val("select 1 from replies where seek=? and user=?", sid, uid):
+            return
+        u = self.d.one("select name,username from users where id=?", uid)
+        with self.d.tx():
+            self.d.x("insert into replies values(?,?)", sid, uid)
+            self.d.x("update seeks set dirty=1 where id=? and msg is not null", sid)
+            kb = [[["b_write", f"url:https://t.me/{u['username']}"]]] if u["username"] else None
+            self.say(s["user"], "seek" if s["text"] else "seek0", kb, who=u["name"], **({"x": s["text"][:120]} if s["text"] else {}))
+            if not u["username"]:      # without a nick the name itself opens the chat
+                n = escape(u["name"])
+                self.d.x("update outbox set html=replace(html,?,?) where id=(select max(id) from outbox where user=?)", f"<b>{n}</b>", f'<b><a href="tg://user?id={uid}">{n}</a></b>', s["user"])
+
     def admins(self, key, kb=None, **k):
         for u in self.d.all("select id from users where admin=1"):
             self.say(u["id"], key, kb, admin=1, **k)

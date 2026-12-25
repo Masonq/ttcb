@@ -3,15 +3,16 @@ import asyncio
 import json
 import logging
 import re
+from datetime import date, datetime
 from html import escape
 
 import httpx
 
-STYLE = {"v": "success", "x": "danger", "y": "success", "j": "success", "n": "danger", "open": "primary"}
+STYLE = {"s": "success", "v": "success", "x": "danger", "y": "success", "j": "success", "n": "danger", "open": "primary"}
 
 from . import cards
 from .core import Err
-from .texts import KIND, T, day, line, span, t
+from .texts import KIND, T, TZ, day, line, loc, span, t
 
 log = logging.getLogger("ttcb.bot")
 
@@ -23,7 +24,7 @@ class Bot:
         self.app_url, self.owners = app_url, owners
         self.h = httpx.AsyncClient(timeout=httpx.Timeout(20, read=65))
         self.name = self.d.get("bot", "")
-        self.last_edit = {}
+        self.week = None      # set by the app: builds the post about the week
 
     async def api(self, m, **k):
         try:
@@ -189,6 +190,12 @@ class Bot:
 
         if not arg.isdigit():
             return await ans()
+        if act == "s":      # "let's play" under a request in the club chat
+            try:
+                self.c.reply(int(arg), uid)
+            except Err as e:
+                return await ans("c_own" if str(e) == "own" else "c_gone", show_alert=True)
+            return await ans("c_told", show_alert=True)
         try:
             if act == "j":
                 if private:
@@ -278,12 +285,81 @@ class Bot:
             rows = [[{"text": T["b_res" if full else "b_join"][0], "callback_data": f"j:{g['id']}", "style": "primary" if full else "success"}], [{"text": "Подробнее", "url": f"https://t.me/{self.name}?start=g{g['id']}"}]]
         return text, {"inline_keyboard": rows}, cards.game_card("post", "ru", g)
 
+    # ---------- requests for a partner in the chat
+    def look(self, s):
+        """Caption, keyboard and picture; a closed request keeps only a short line."""
+        today = loc(self.c.now()).date().isoformat()
+        days = [x for x in (s["days"] or "").split(",") if x]
+        if not s["active"] or s["created"] < self.c.now() - 14 * 86400 or days and days[-1] < today:
+            return "<b>Заявка закрыта</b>", {"inline_keyboard": []}, None
+        d_ = [date.fromisoformat(x) for x in days if x >= today]
+        if not days:
+            when = "любой день"
+        elif len(d_) > 2 and all(x.weekday() < 5 for x in d_):
+            when = "будни"
+        elif len(d_) > 1 and all(x.weekday() > 4 for x in d_):
+            when = "выходные"
+        else:
+            when = ", ".join(day("ru", datetime(x.year, x.month, x.day, 12, tzinfo=TZ).timestamp()) for x in d_)
+        part = {"m": "утром", "d": "днём", "e": "вечером"}
+        when += (", " + ", ".join(part[x] for x in s["parts"])) if s["parts"] else ""
+        place = s["loc_name"] or "где угодно"
+        level = {"1": "начинающий", "2": "средний уровень", "3": "сильный уровень"}.get(s["level"], "")
+        n = self.d.val("select count(*) from replies where seek=?", s["id"])
+        cap = f"<b>{escape(s['name'])} ищет партнёра</b>\n{when[0].upper() + when[1:]}\n{escape(place[0].upper() + place[1:])}" + (f"\n{level[0].upper() + level[1:]}" if level else "") + (f"\n\n{escape(s['text'])}" if s["text"] else "") + (f"\n\nОткликнулись: {n}" if n else "")
+        kb = [[{"text": "Сыграем", "callback_data": f"s:{s['id']}", "style": "success"}], [{"text": "Открыть приложение", "url": f"https://t.me/{self.name}?start=pals"}]]
+        return cap, {"inline_keyboard": kb}, cards.look_card(s["name"], [when[0].upper() + when[1:34], place[0].upper() + place[1:]])
+
+    async def looks(self, chat):
+        q = "select s.*,u.name,l.name loc_name from seeks s join users u on u.id=s.user left join locations l on l.id=s.loc where "
+        old = loc(self.c.now()).date().isoformat()
+        for s in self.d.all(q + "s.msg is not null and s.active=1 and (s.created<? or s.days!='' and substr(s.days,-10)<?)", self.c.now() - 14 * 86400, old):
+            self.d.x("update seeks set active=0,dirty=1 where id=?", s["id"])
+        for s in self.d.all(q + "s.dirty=1 and (s.msg is not null or s.active=1 and s.chat=1)"):
+            self.d.x("update seeks set dirty=0 where id=?", s["id"])
+            cap, kb, card = self.look(s)
+            if s["msg"]:
+                r = await self.api("editMessageCaption", chat_id=int(chat), message_id=s["msg"], caption=cap, parse_mode="HTML", reply_markup=kb)
+            elif card:
+                r = await self.pic("sendPhoto", card, chat_id=int(chat), caption=cap, parse_mode="HTML", reply_markup=kb, **self._thread())
+                if r.get("ok"):
+                    self.d.x("update seeks set msg=? where id=?", r["result"]["message_id"], s["id"])
+            else:
+                continue
+            if r.get("error_code") in (0, 429):
+                self.d.x("update seeks set dirty=1 where id=?", s["id"])
+                await asyncio.sleep(r.get("parameters", {}).get("retry_after", 5) + 1)
+            await asyncio.sleep(1.1)
+
+    # ---------- the week of the club
+    async def digest(self, chat, **k):
+        w = self.week and self.week.build()
+        if not w:
+            return None
+        r = await self.pic("sendPhoto", cards.week_card(*w[1]), chat_id=chat, caption=w[0], parse_mode="HTML",
+                           reply_markup={"inline_keyboard": [[{"text": "Открыть приложение", "url": f"https://t.me/{self.name}?start=week"}]]}, **k)
+        return r.get("ok") or None if r.get("error_code") not in (0, 429) else False
+
+    async def weekly(self, chat):
+        key = self.week and self.week.due()
+        if not key:
+            return
+        self.d.put("digest_week", key)      # marked first: a restart in between must not post twice
+        if await self.digest(int(chat), **self._thread()) is False:
+            self.d.put("digest_week", "")
+            await asyncio.sleep(20)
+
     async def posts(self):
         while True:
             await asyncio.sleep(3)
             chat = self.d.get("chat")
             if not chat or not self.name:
                 continue
+            try:
+                await self.looks(chat)
+                await self.weekly(chat)
+            except Exception:
+                log.exception("chat post failed")
             for row in self.d.all("select id from games where dirty=1 and (status='open' or msg is not null)"):
                 g = self.c.game(row["id"])
                 self.d.x("update games set dirty=0 where id=?", g["id"])

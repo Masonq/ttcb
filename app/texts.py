@@ -80,6 +80,7 @@ T = {
  "m_adm": ("Спорный счёт. {g}.\n{x}", "Disputed score. {g}.\n{x}", "Sporan rezultat. {g}.\n{x}"),
  "m_one": ("{who}: {s}", "{who}: {s}", "{who}: {s}"), "m_not": ("{who} не соглашается", "{who} disagrees", "{who} se ne slaže"),
  "b_right": ("Верно", "Correct", "Tačno"), "b_wrong": ("Нет", "No", "Ne"), "b_score": ("Записать счёт", "Add a score", "Upiši rezultat"), "b_fix": ("Указать счёт", "Enter the score", "Upiši rezultat"),
+ "c_told": ("Готово, игрок получит ваш отклик", "Done, the player will get your reply", "Gotovo, igrač će dobiti vaš odgovor"), "c_own": ("Это ваша заявка", "This is your own request", "Ovo je vaša prijava"), "c_gone": ("Заявка уже закрыта", "This request is closed", "Prijava je zatvorena"),
  "b_open": ("Открыть приложение", "Open the app", "Otvori aplikaciju"),
  "b_yes": ("Приду", "I'm coming", "Dolazim"), "b_no": ("Не смогу", "Can't make it", "Ne mogu"),
  "b_join": ("Записаться", "Sign up", "Prijavi se"), "b_res": ("В резерв", "Join reserve", "U rezervu"),

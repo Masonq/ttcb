@@ -68,7 +68,7 @@ class DB:
         if "end" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:
             self.c.execute("alter table games add column \"end\" real")
             self.c.execute("update games set \"end\"=start+case type when 'tournament' then 14400 else 7200 end")
-        for table, col, kind in (("games", "offer", "integer default 20"), ("users", "remind_h", "integer default 2"), ("entries", "reminded", "integer default 0"), ("outbox", "match", "integer"), ("users", "anim", "integer"), ("users", "club", "text")):
+        for table, col, kind in (("games", "offer", "integer default 20"), ("users", "remind_h", "integer default 2"), ("entries", "reminded", "integer default 0"), ("outbox", "match", "integer"), ("users", "anim", "integer"), ("users", "club", "text"), ("seeks", "msg", "integer"), ("seeks", "dirty", "integer default 0"), ("seeks", "chat", "integer")):
             if col not in {r[1] for r in self.c.execute(f"pragma table_info({table})")}:
                 self.c.execute(f"alter table {table} add column {col} {kind}")
         if "art" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:

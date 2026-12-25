@@ -27,6 +27,7 @@ from .core import Core, Err
 from .db import DB
 from .news import News
 from .texts import loc
+from .week import Week
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)   # its request log would print the token
@@ -44,7 +45,9 @@ d = core.d
 news = News(d, os.getenv("TTCB_NEWS", str(ROOT / "data" / "news")), os.getenv("CHANNEL", "ttc_belgrade"))
 club = Club(d, os.getenv("CLUB_SITE", "https://ttcb.up.railway.app"))
 play = Play(core, club)
+week = Week(core, club)
 bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip("/"), OWNERS)
+bot.week = week
 
 
 @asynccontextmanager
@@ -184,7 +187,7 @@ async def boot(u=Depends(me)):
             "locs": [dict(x) for x in d.all("select id,name,address addr,map,active from locations order by sort,id") if x["active"] or u["admin"]],
             "news": news.list(u["lang"]),
             "unread": d.val("select count(*) from outbox where user=? and created>?", uid, u["seen"]),
-            "chat": bool(d.get("chat")) if u["admin"] else None}
+            "chat": bool(d.get("chat")), "digest": d.get("digest", "1") == "1" if u["admin"] else None}
 
 
 @app.get("/api/games/{gid}")
@@ -314,6 +317,28 @@ async def claim(b: Claim, u=Depends(me)):
     return {"club": play.line(u["id"])}
 
 
+class Digest(BaseModel):
+    on: bool
+
+
+@app.post("/api/admin/digest")
+async def set_digest(b: Digest, _=Depends(admin)):
+    d.put("digest", int(b.on))
+    return {"on": b.on}
+
+
+@app.post("/api/admin/digest/preview")
+async def preview_digest(u=Depends(admin)):
+    """The same message, only to the organiser who asks."""
+    if not u["dm"]:
+        raise Err("nodm")
+    if not week.build():
+        raise Err("empty")
+    if not await bot.digest(u["id"]):
+        raise Err("net")
+    return {"ok": 1}
+
+
 @app.get("/api/admin/cash")
 async def cash(_=Depends(admin)):
     return play.cash()
@@ -405,6 +430,7 @@ class Seek(BaseModel):
     parts: list[Literal["m", "d", "e"]] = Field([], max_length=3)
     level: Literal["", "1", "2", "3"] = ""
     loc: int | None = None
+    chat: bool = False      # also to the club chat, by the author's own choice
 
 
 @app.post("/api/seeks")
@@ -413,27 +439,23 @@ async def add_seek(b: Seek, u=Depends(me)):
         raise Err("too_many")
     if b.loc and not d.val("select 1 from locations where id=? and active=1", b.loc):
         raise Err("not_found")
-    d.x("insert into seeks(user,text,days,parts,level,loc,created) values(?,?,?,?,?,?,?)", u["id"], b.text.strip(),
-        ",".join(sorted({x.isoformat() for x in b.days})), "".join(x for x in "mde" if x in b.parts), b.level, b.loc, core.now())
+    d.x("insert into seeks(user,text,days,parts,level,loc,created,chat,dirty) values(?,?,?,?,?,?,?,?,?)", u["id"], b.text.strip(),
+        ",".join(sorted({x.isoformat() for x in b.days})), "".join(x for x in "mde" if x in b.parts), b.level, b.loc, core.now(), int(b.chat), int(b.chat and bool(d.get("chat"))))
     return seeks(u)
 
 
 @app.delete("/api/seeks/{sid}")
 async def del_seek(sid: int, u=Depends(me)):
-    d.x("update seeks set active=0 where id=? and (user=? or ?)", sid, u["id"], u["admin"])
+    d.x("update seeks set active=0,dirty=1 where id=? and (user=? or ?)", sid, u["id"], u["admin"])
     return seeks(u)
 
 
 @app.post("/api/seeks/{sid}/reply")
 async def reply(sid: int, u=Depends(me)):
-    s = d.one("select * from seeks where id=? and active=1", sid)
-    if not s or s["user"] == u["id"]:
-        raise Err("not_found")
-    if not d.val("select 1 from replies where seek=? and user=?", sid, u["id"]):
-        with d.tx():
-            d.x("insert into replies values(?,?)", sid, u["id"])
-            kb = [[["b_write", f"url:https://t.me/{u['username']}"]]] if u["username"] else None
-            core.say(s["user"], "seek" if s["text"] else "seek0", kb, who=u["name"], **({"x": s["text"][:120]} if s["text"] else {}))
+    try:
+        core.reply(sid, u["id"])
+    except Err:
+        raise Err("not_found") from None
     return seeks(u)
 
 
