@@ -1,0 +1,375 @@
+"""HTTP API for the mini app. Every request carries Telegram initData, checked on each call."""
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import parse_qsl
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .bot import Bot
+from .core import Core, Err
+from .db import DB
+from .texts import LANGS
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)   # its request log would print the token
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
+TOKEN = os.getenv("BOT_TOKEN", "").strip()
+DEV = os.getenv("TTCB_DEV") == "1" and not TOKEN       # local tests only, never with a real bot
+OWNERS = {x.strip().lstrip("@").lower() for x in os.getenv("OWNERS", "").split(",") if x.strip()}
+if not TOKEN and not DEV:
+    raise SystemExit("BOT_TOKEN is not set")
+
+core = Core(DB(os.getenv("TTCB_DB", str(ROOT / "data" / "ttcb.db"))))
+d = core.d
+bot = Bot(core, TOKEN or "dev", os.getenv("APP_URL", "http://localhost").rstrip("/"), OWNERS)
+
+
+@asynccontextmanager
+async def life(_):
+    jobs = [asyncio.create_task(bot.clock())]
+    if TOKEN:
+        jobs += [asyncio.create_task(x()) for x in (bot.poll, bot.deliver, bot.posts)]
+    yield
+    for j in jobs:
+        j.cancel()
+
+
+app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.exception_handler(Err)
+async def on_err(_, e):
+    return JSONResponse({"error": str(e)}, 404 if str(e) == "not_found" else 409)
+
+
+# ---------- who is calling
+def verify(raw, token=TOKEN, max_age=86400 * 2):
+    p = dict(parse_qsl(raw, keep_blank_values=True))
+    got = p.pop("hash", "")
+    key = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    want = hmac.new(key, "\n".join(f"{k}={p[k]}" for k in sorted(p)).encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(want, got) or time.time() - int(p.get("auth_date", 0)) > max_age:
+        return None
+    return json.loads(p["user"])
+
+
+async def me(x_init: str = Header("", alias="X-Init"), x_dev: str = Header("", alias="X-Dev")):
+    if DEV and x_dev:
+        f = json.loads(x_dev)
+    else:
+        try:
+            f = verify(x_init) if TOKEN and x_init else None
+        except (ValueError, KeyError):
+            f = None
+    if not f:
+        raise HTTPException(401, "auth")
+    u = bot.user(f, 1 if f.get("allows_write_to_pm") else None)
+    return u
+
+
+async def admin(u=Depends(me)):
+    if not u["admin"]:
+        raise HTTPException(403, "admin")
+    return u
+
+
+# ---------- shapes for the app
+def short(g, uid):
+    e = core.mine(g["id"], uid)
+    pos = 0
+    if e and e["state"] == "reserve":
+        pos = [x["user"] for x in core.people(g["id"], "reserve")].index(uid) + 1
+    return {"id": g["id"], "type": g["type"], "title": g["title"], "start": g["start"], "seats": g["seats"], "fee": g["fee"], "ask": g["ask"], "auto": g["auto"],
+            "repeat": g["repeat"], "status": g["status"], "asked": g["asked"], "deadline": g["deadline"] or core.ask_at(g) + 3600,
+            "loc": {"id": g["loc"], "name": g["loc_name"], "addr": g["loc_addr"], "map": g["loc_map"]},
+            "k": d.val("select count(*) from entries where game=? and state='main'", g["id"]),
+            "r": d.val("select count(*) from entries where game=? and state='reserve'", g["id"]),
+            "me": e and {"id": e["id"], "state": e["state"], "confirm": e["confirm"], "offer": e["offer"], "late": e["late"], "pos": pos, "ts": e["ts"]}}
+
+
+GQ = "select g.*,l.name loc_name,l.address loc_addr,l.map loc_map from games g join locations l on l.id=g.loc "
+
+
+def person(e, u):
+    p = {"id": e["id"], "name": e["name"], "photo": e["photo"], "ts": e["ts"], "confirm": e["confirm"], "offer": bool(e["offer"]), "me": e["user"] == u["id"], "hue": e["user"] % 6}
+    if u["admin"]:
+        p |= {"paid": e["paid"], "came": e["came"], "late": e["late"], "username": e["username"], "dm": e["dm"], "guest": e["user"] < 0}
+    return p
+
+
+def full(gid, u):
+    g = core.game(gid)
+    return short(g, u["id"]) | {"list": [person(e, u) for e in core.people(gid, "main")], "res": [person(e, u) for e in core.people(gid, "reserve")]}
+
+
+def stats(uid):
+    rows = d.all("select g.start from entries e join games g on g.id=e.game where e.user=? and e.state='main' and g.status='done' and coalesce(e.came,1)=1", uid)
+    weeks = {int((r["start"] - 345600) // 604800) for r in rows}
+    w, n = int((core.now() - 345600) // 604800), 0
+    if w not in weeks:
+        w -= 1
+    while w in weeks:
+        n, w = n + 1, w - 1
+    return {"games": len(rows), "weeks": n}
+
+
+def seeks(u):
+    out = []
+    for s in d.all("select s.*,u.name,u.username,u.photo from seeks s join users u on u.id=s.user where s.active=1 and s.created>? order by s.id desc limit 60", core.now() - 14 * 86400):
+        said = d.val("select 1 from replies where seek=? and user=?", s["id"], u["id"])
+        out.append({"id": s["id"], "name": s["name"], "photo": s["photo"], "text": s["text"], "when": s["whenx"], "created": s["created"], "mine": s["user"] == u["id"], "hue": s["user"] % 6,
+                    "said": bool(said), "username": s["username"] if said else "", "n": d.val("select count(*) from replies where seek=?", s["id"])})
+    return out
+
+
+@app.get("/api/boot")
+async def boot(u=Depends(me)):
+    now, uid = core.now(), u["id"]
+    past = d.all(GQ + "join entries e on e.game=g.id where e.user=? and e.state='main' and g.status='done' order by g.start desc limit 30", uid)
+    return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "n_new", "admin")} | stats(uid),
+            "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.start>? order by g.start", now)],
+            "past": [short(g, uid) for g in past], "seeks": seeks(u),
+            "locs": [dict(x) for x in d.all("select id,name,address addr,map,active from locations order by sort,id") if x["active"] or u["admin"]],
+            "unread": d.val("select count(*) from outbox where user=? and created>?", uid, u["seen"]),
+            "chat": bool(d.get("chat")) if u["admin"] else None}
+
+
+@app.get("/api/games/{gid}")
+async def one(gid: int, u=Depends(me)):
+    return full(gid, u)
+
+
+@app.post("/api/games/{gid}/{act}")
+async def act(gid: int, act: str, u=Depends(me)):
+    if act == "join":
+        core.join(gid, u["id"])
+    elif act == "leave":
+        core.leave(gid, u["id"])
+    elif act == "confirm":
+        e = core.mine(gid, u["id"])
+        if not e:
+            raise Err("not_in")
+        core.confirm(e["id"], u["id"])
+    else:
+        raise HTTPException(404)
+    return full(gid, u)
+
+
+class Me(BaseModel):
+    lang: str | None = None
+    n_remind: bool | None = None
+    n_new: bool | None = None
+    dm: bool | None = None
+
+
+@app.post("/api/me")
+async def set_me(b: Me, u=Depends(me)):
+    if b.lang in LANGS:
+        d.x("update users set lang=? where id=?", b.lang, u["id"])
+    for k in ("n_remind", "n_new"):
+        if getattr(b, k) is not None:
+            d.x(f"update users set {k}=? where id=?", int(getattr(b, k)), u["id"])
+    if b.dm:      # the player has just allowed messages in Telegram's own dialog; a refusal there resets it on the first 403
+        d.x("update users set dm=1 where id=?", u["id"])
+    return {"ok": 1}
+
+
+@app.get("/api/inbox")
+async def inbox(u=Depends(me)):
+    rows = d.all("select id,text,created,admin,entry from outbox where user=? order by id desc limit 80", u["id"])
+    for r in rows:
+        e = r.pop("entry")
+        r["live"] = None
+        if e:
+            x = d.one("select e.game from entries e join games g on g.id=e.game where e.id=? and e.state='main' and e.confirm='wait' and g.status='open' and g.start>?", e, core.now())
+            last = d.val("select max(id) from outbox where user=? and entry=?", u["id"], e)
+            r["live"] = x["game"] if x and last == r["id"] else None
+    d.x("update users set seen=? where id=?", core.now(), u["id"])
+    return rows
+
+
+# ---------- looking for a partner
+class Seek(BaseModel):
+    text: str = Field(min_length=3, max_length=300)
+    when: str = Field("", max_length=60)
+
+
+@app.post("/api/seeks")
+async def add_seek(b: Seek, u=Depends(me)):
+    if d.val("select count(*) from seeks where user=? and active=1 and created>?", u["id"], core.now() - 14 * 86400) >= 3:
+        raise Err("too_many")
+    d.x("insert into seeks(user,text,whenx,created) values(?,?,?,?)", u["id"], b.text.strip(), b.when.strip(), core.now())
+    return seeks(u)
+
+
+@app.delete("/api/seeks/{sid}")
+async def del_seek(sid: int, u=Depends(me)):
+    d.x("update seeks set active=0 where id=? and (user=? or ?)", sid, u["id"], u["admin"])
+    return seeks(u)
+
+
+@app.post("/api/seeks/{sid}/reply")
+async def reply(sid: int, u=Depends(me)):
+    s = d.one("select * from seeks where id=? and active=1", sid)
+    if not s or s["user"] == u["id"]:
+        raise Err("not_found")
+    if not d.val("select 1 from replies where seek=? and user=?", sid, u["id"]):
+        with d.tx():
+            d.x("insert into replies values(?,?)", sid, u["id"])
+            kb = [[["b_write", f"url:https://t.me/{u['username']}"]]] if u["username"] else None
+            core.say(s["user"], "seek", kb, who=u["name"], x=s["text"][:120])
+    return seeks(u)
+
+
+# ---------- organiser
+class Game(BaseModel):
+    type: str = Field(pattern="^(practice|tournament)$")
+    title: str = Field("", max_length=40)
+    loc: int
+    start: float
+    seats: int = Field(ge=2, le=40)
+    fee: int = Field(ge=0, le=20000)
+    ask: int = Field(ge=2, le=12)
+    auto: bool = True
+    repeat: bool = False
+
+    def row(self):
+        if not d.val("select 1 from locations where id=?", self.loc):
+            raise Err("not_found")
+        return self.model_dump() | {"title": self.title.strip(), "auto": int(self.auto), "repeat": int(self.repeat)}
+
+
+@app.post("/api/admin/games")
+async def new_game(b: Game, u=Depends(admin)):
+    return {"id": core.create(b.row(), u["id"])}
+
+
+@app.put("/api/admin/games/{gid}")
+async def edit_game(gid: int, b: Game, u=Depends(admin)):
+    core.edit(gid, b.row())
+    return full(gid, u)
+
+
+@app.delete("/api/admin/games/{gid}")
+async def cancel_game(gid: int, u=Depends(admin)):
+    core.cancel(gid)
+    return {"ok": 1}
+
+
+class Guest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+@app.post("/api/admin/games/{gid}/guest")
+async def guest(gid: int, b: Guest, u=Depends(admin)):
+    core.guest(gid, b.name.strip() or "Гость")
+    return full(gid, u)
+
+
+class Entry(BaseModel):
+    do: str
+    instead: int | None = None
+
+
+@app.post("/api/admin/entries/{eid}")
+async def entry(eid: int, b: Entry, u=Depends(admin)):
+    e = d.one("select * from entries where id=?", eid)
+    if not e or e["state"] == "out":
+        raise Err("not_found")
+    if b.do == "promote":
+        core.promote(eid, b.instead)
+    elif b.do == "remove":
+        core.leave(e["game"], e["user"], True)
+    elif b.do == "confirm":
+        core.confirm(eid)
+    elif b.do == "paid":
+        d.x("update entries set paid=1-paid where id=?", eid)
+    elif b.do == "came":
+        d.x("update entries set came=case when came=0 then 1 else 0 end where id=?", eid)
+    else:
+        raise HTTPException(400)
+    return full(e["game"], u)
+
+
+class Loc(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    addr: str = Field("", max_length=80)
+    map: str = Field("", max_length=400, pattern=r"^(https://.*)?$")
+    active: bool = True
+
+
+@app.post("/api/admin/locs")
+async def add_loc(b: Loc, u=Depends(admin)):
+    d.x("insert into locations(name,address,map,active,sort) values(?,?,?,?,99)", b.name.strip(), b.addr.strip(), b.map or _map(b), int(b.active))
+    return {"ok": 1}
+
+
+@app.put("/api/admin/locs/{lid}")
+async def set_loc(lid: int, b: Loc, u=Depends(admin)):
+    d.x("update locations set name=?,address=?,map=?,active=? where id=?", b.name.strip(), b.addr.strip(), b.map or _map(b), int(b.active), lid)
+    d.x("update games set dirty=1 where loc=? and status='open'", lid)
+    return {"ok": 1}
+
+
+def _map(b):
+    from urllib.parse import quote
+    return "https://www.google.com/maps/search/?api=1&query=" + quote(f"{b.name} {b.addr} Beograd")
+
+
+@app.get("/api/admin/people")
+async def people(u=Depends(admin)):
+    return d.all("select u.id,u.name,u.username,u.photo,u.dm,u.admin,u.id%6 hue,(select count(*) from entries e join games g on g.id=e.game where e.user=u.id and e.state='main' and g.status='done' and coalesce(e.came,1)=1) games,"
+                 "(select count(*) from entries e where e.user=u.id and (e.came=0 or e.why in ('late','expired'))) miss from users u where u.id>0 order by u.admin desc,games desc,u.name")
+
+
+@app.post("/api/admin/people/{uid}/admin")
+async def role(uid: int, u=Depends(admin)):
+    if uid == u["id"]:
+        raise Err("self")
+    d.x("update users set admin=1-admin where id=? and id>0", uid)
+    return await people(u)
+
+
+# ---------- the page itself
+def build():
+    h = hashlib.sha256()
+    for f in sorted(WEB.rglob("*")):
+        if f.is_file():
+            h.update(f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+BUILD = build()
+
+
+@app.get("/api/version")
+async def version():
+    return {"v": BUILD}
+
+
+@app.api_route("/", methods=["GET", "HEAD"])
+async def index(_: Request):
+    s = (WEB / "index.html").read_text().replace("__V__", BUILD).replace("__BOT__", bot.name or "")
+    return HTMLResponse(s, headers={"Cache-Control": "no-store"})
+
+
+class Assets(StaticFiles):
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        r.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return r
+
+
+app.mount("/s", Assets(directory=WEB), name="s")

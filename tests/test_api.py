@@ -1,0 +1,58 @@
+import hashlib, hmac, json, os, time
+from urllib.parse import urlencode
+os.environ.update(TTCB_DEV="1", TTCB_DB=":memory:", OWNERS="boss"); os.environ.pop("BOT_TOKEN", None)
+import pytest
+from fastapi.testclient import TestClient
+from app import main as m
+
+
+@pytest.fixture(scope="module")
+def c():
+    with TestClient(m.app) as x:
+        yield x
+
+
+def H(i, un="", **k): return {"X-Dev": json.dumps({"id": i, "first_name": f"U{i}", "username": un, "language_code": "ru", **k})}
+ADM = H(1, "boss")
+
+
+def test_init_data():
+    tok = "1:abc"
+    def sign(p):
+        k = hmac.new(b"WebAppData", tok.encode(), hashlib.sha256).digest()
+        return urlencode(p | {"hash": hmac.new(k, "\n".join(f"{a}={p[a]}" for a in sorted(p)).encode(), hashlib.sha256).hexdigest()})
+    p = {"auth_date": str(int(time.time())), "user": '{"id":5,"first_name":"Я"}', "signature": "x"}
+    assert m.verify(sign(p), tok)["id"] == 5
+    assert m.verify(sign(p) + "0", tok) is None
+    assert m.verify(sign(p), "2:other") is None
+    assert m.verify(sign(p | {"auth_date": "1000"}), tok) is None
+
+
+def test_flow(c):
+    assert c.get("/api/boot").status_code == 401
+    b = c.get("/api/boot", headers=ADM).json(); assert b["user"]["admin"] == 1 and len(b["locs"]) == 4
+    assert len(c.get("/api/boot", headers=H(2)).json()["locs"]) == 3
+    g = {"type": "practice", "loc": 1, "start": time.time() + 86400, "seats": 2, "fee": 500, "ask": 4}
+    assert c.post("/api/admin/games", json=g, headers=H(2)).status_code == 403
+    assert c.post("/api/admin/games", json=g | {"seats": 99}, headers=ADM).status_code == 422
+    assert c.post("/api/admin/games", json=g | {"start": time.time() - 5}, headers=ADM).json()["error"] == "past"
+    i = c.post("/api/admin/games", json=g, headers=ADM).json()["id"]
+    for u in (2, 3, 4): r = c.post(f"/api/games/{i}/join", headers=H(u))
+    r = r.json(); assert r["k"] == 2 and r["me"]["state"] == "reserve" and r["me"]["pos"] == 1
+    assert "username" not in r["list"][0]
+    assert c.post(f"/api/games/{i}/join", headers=H(4)).json()["error"] == "already"
+    a = c.get(f"/api/games/{i}", headers=ADM).json()
+    a = c.post(f"/api/admin/entries/{a['res'][0]['id']}", json={"do": "promote", "instead": a["list"][0]["id"]}, headers=ADM).json()
+    assert [p["name"] for p in a["list"]] == ["U4", "U3"]
+    a = c.post(f"/api/admin/entries/{a['list'][0]['id']}", json={"do": "paid"}, headers=ADM).json(); assert a["list"][0]["paid"] == 1
+    assert c.post(f"/api/admin/entries/{a['list'][0]['id']}", json={"do": "remove"}, headers=H(3)).status_code == 403
+    assert c.post(f"/api/admin/games/{i}/guest", json={"name": "Гость"}, headers=ADM).json()["r"] == 1
+    assert "Админ передал" in c.get("/api/inbox", headers=H(2)).json()[0]["text"]
+    assert c.get("/api/boot", headers=H(2)).json()["unread"] == 0
+    s = c.post("/api/seeks", json={"text": "Поиграем"}, headers=H(2)).json()[0]; assert s["mine"]
+    s = c.post(f"/api/seeks/{s['id']}/reply", headers=H(3, "third")).json()[0]; assert s["said"]
+    assert "U3" in c.get("/api/inbox", headers=H(2)).json()[0]["text"]
+    assert c.post("/api/admin/people/2/admin", headers=ADM).status_code == 200
+    assert c.get("/api/boot", headers=H(2)).json()["user"]["admin"] == 1
+    assert c.delete(f"/api/admin/games/{i}", headers=ADM).status_code == 200
+    assert c.post("/api/admin/locs", json={"name": "X", "map": "javascript:alert(1)"}, headers=ADM).status_code == 422

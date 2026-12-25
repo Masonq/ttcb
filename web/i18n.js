@@ -1,0 +1,42 @@
+/* Interface texts: [ru, en, sr]. */
+const LG=['ru','en','sr'],LOC={ru:'ru-RU',en:'en-GB',sr:'sr-Latn-RS'};let lang='ru';
+const TX={
+games:['Игры','Games','Termini'],city:['Белград, настольный теннис','Table tennis in Belgrade','Stoni tenis u Beogradu'],
+pals:['Партнёры','Partners','Partneri'],palsub:['Сыграть отдельно от практик','Play outside of practices','Igra van praksi'],
+mine:['Мои игры','My games','Moji termini'],plays:['Играет в TTCB','Plays at TTCB','Igra u klubu TTCB'],
+all:['Все','All','Svi'],practice:['Практика','Practice','Praksa'],tournament:['Турнир','Tournament','Turnir'],
+today:['Сегодня','Today','Danas'],tomorrow:['Завтра','Tomorrow','Sutra'],free0:['Бесплатно','Free','Besplatno'],
+youin:['Вы идёте','You’re in','Igrate'],yourres:['Резерв: {n}','Reserve: {n}','Rezerva: {n}'],coming:['Придёте?','Coming?','Dolazite?'],
+hasres:['Есть резерв','Reserve open','Ima rezerve'],full:['Мест нет,<br>есть резерв','Full,<br>reserve open','Popunjeno,<br>ima rezerve'],
+nogames:['Здесь пока нет игр. Когда админ добавит игру, бот пришлёт сообщение.','No games here yet. The bot will message you when one is added.','Ovde još nema termina. Bot će vam javiti kada se doda novi.'],
+pick:['Выбрать игру','Find a game','Izaberi termin'],ahead:['Впереди: {n}','Upcoming: {n}','Predstoji: {n}'],nothing:['Пока ничего не выбрано','Nothing planned yet','Još ništa nije izabrano'],
+played:['Уже сыграли','Played','Odigrano'],
+route:['Маршрут','Directions','Putanja'],invite:['Позвать','Invite','Pozovi'],cal:['В календарь','Calendar','U kalendar'],
+invtext:['{g}. Играешь?','{g}. Are you in?','{g}. Igraš?'],cash:['Наличными админу на месте','Cash to the organiser on site','Gotovina organizatoru na licu mesta'],freein:['Вход свободный','No entry fee','Ulaz je slobodan'],
+cfat:['Подтверждение в {t}','Confirmation at {t}','Potvrda u {t}'],cfsub:['Бот спросит, придёте ли вы. Без ответа до {t} место может уйти резерву','The bot will ask if you’re coming. With no answer by {t} the spot may go to reserve','Bot će pitati da li dolazite. Bez odgovora do {t} mesto može dobiti rezerva'],
+cfon:['Идёт подтверждение','Confirmation is on','Potvrda je u toku'],cfonsub:['Ответы собираем до {t}','Answers are due by {t}','Odgovori se čekaju do {t}'],
+askh:['Придёте {d} в {t}?','Coming {d} at {t}?','Dolazite {d} u {t}?'],asks:['Ответьте до {t}, иначе место может уйти резерву','Answer by {t}, or the spot may go to reserve','Odgovorite do {t}, inače mesto može dobiti rezerva'],
+askl:['Время вышло, но место пока за вами. Подтвердите, пока его не занял резерв','Time is up, but the spot is still yours. Confirm before someone from reserve takes it','Vreme je isteklo, ali mesto je zasad vaše. Potvrdite pre rezerve'],
+okh:['Вы подтвердили, ждём вас','You’re confirmed, see you there','Potvrdili ste, vidimo se'],oks:['Если планы изменятся, отмените запись, и место получит резерв','If plans change, cancel and the spot goes to reserve','Ako se planovi promene, otkažite i mesto dobija rezerva'],
+going:['Идут','Going:','Igra'],of:['из','of','od'],res:['Резерв','Reserve','Rezerva'],bytime:['по времени записи','by sign-up time','po vremenu prijave'],nores:['Пока никого. Когда места закончатся, запись продолжится сюда.','Nobody yet. Once the game is full, sign-ups continue here.','Još nikog. Kada se mesta popune, prijave se nastavljaju ovde.'],
+next:['следующий','next','sledeći'],open:['свободно','free','slobodno'],you:['Вы','You','Vi'],
+join:['Записаться','Sign up','Prijavi se'],joinres:['Записаться в резерв','Join the reserve','Prijavi se u rezervu'],yes:['Приду','I’m coming','Dolazim'],no:['Не смогу','Can’t make it','Ne mogu'],
+cancel:['Вы идёте. Отменить','You’re in. Cancel','Igrate. Otkaži'],exit:['Вы {n}-й в резерве. Выйти','No. {n} in reserve. Leave','Rezerva broj {n}. Izađi'],sure:['Точно отменить?','Really cancel?','Stvarno otkazati?'],closed:['Запись закрыта','Sign-up closed','Prijava zatvorena'],
+t_in:['Вы записаны. Бот напомнит об игре','You’re in. The bot will remind you','Prijavljeni ste. Bot će vas podsetiti'],t_res:['Вы в резерве, номер {n}','You’re number {n} in reserve','U rezervi ste, broj {n}'],t_yes:['Отлично, ждём вас','Great, see you there','Odlično, vidimo se'],t_left:['Запись отменена','Sign-up cancelled','Prijava otkazana'],t_swap:['Запись отменена. Место предложено резерву','Cancelled. The spot was offered to reserve','Otkazano. Mesto je ponuđeno rezervi'],
+adm:['Вид админа','Admin view','Admin'],st_yes:['придёт','coming','dolazi'],st_wait:['ждём ответа','no answer yet','čekamo odgovor'],st_offer:['из резерва, ждём','from reserve, waiting','iz rezerve, čekamo'],st_late:['не подтвердил(а)','not confirmed','bez potvrde'],
+paid:['Оплачено','Paid','Plaćeno'],unpaid:['Не оплачено','Not paid','Nije plaćeno'],
+seek:['Ищу партнёра','Find a partner','Tražim partnera'],seekph:['Например: хочу поиграть спокойно, потренировать подачу','For example: easy games, working on my serve','Na primer: lagana igra, vežbam servis'],whenph:['Когда удобно: ср после 18:00','When: Wed after 18:00','Kada: sreda posle 18:00'],post:['Опубликовать','Post','Objavi'],del:['Удалить','Delete','Obriši'],play:['Сыграем','Let’s play','Igrajmo'],write:['Написать','Message','Piši'],told:['Автор получил сообщение','The author has been notified','Autor je obavešten'],repl:['Откликов: {n}','Replies: {n}','Odgovora: {n}'],noseek:['Пока никто не ищет партнёра. Напишите первым.','No one is looking for a partner yet. Be the first.','Još niko ne traži partnera. Budite prvi.'],
+gplayed:['игр сыграно','games played','odigranih termina'],lang:['Язык','Language','Jezik'],notif:['Уведомления','Notifications','Obaveštenja'],n1:['За два часа до игры','Two hours before a game','Dva sata pre termina'],n2:['Появилась новая игра','A new game is added','Dodat je novi termin'],
+bot:['Уведомления','Notifications','Obaveštenja'],botsub:['То же самое приходит в Telegram','The same messages arrive in Telegram','Iste poruke stižu u Telegram'],nomsg:['Пока сообщений нет.','No messages yet.','Još nema poruka.'],toadm:['Админу','For organisers','Organizatoru'],
+e_closed:['Запись на эту игру закрыта','Sign-up for this game is closed','Prijava za ovaj termin je zatvorena'],e_already:['Вы уже записаны','You’re already signed up','Već ste prijavljeni'],e_not_found:['Не нашли. Обновляем','Not found. Refreshing','Nije pronađeno. Osvežavamo'],e_not_in:['Вас нет в списке','You’re not on the list','Niste na spisku'],e_full:['Мест нет. Сначала выберите, кого заменить','No free spots. First choose who to replace','Nema mesta. Prvo izaberite koga menjate'],e_past:['Это время уже прошло','That time has passed','To vreme je prošlo'],e_too_many:['Можно держать не больше трёх объявлений','You can have up to three posts','Možete imati najviše tri objave'],e_net:['Нет связи. Попробуйте ещё раз','No connection. Please try again','Nema veze. Pokušajte ponovo'],
+back:['Назад','Back','Nazad'],outside:['Откройте приложение через бота в Telegram','Open the app from the Telegram bot','Otvorite aplikaciju preko Telegram bota'],openbot:['Открыть бота','Open the bot','Otvori bota']};
+const PLU={spots:{ru:['место','места','мест'],en:['spot','spots','spots'],sr:['mesto','mesta','mesta']},weeks:{ru:['неделя подряд','недели подряд','недель подряд'],en:['week in a row','weeks in a row','weeks in a row'],sr:['nedelja zaredom','nedelje zaredom','nedelja zaredom']}};
+const t=(k,v={})=>TX[k][LG.indexOf(lang)].replace(/\{(\w+)\}/g,(_,x)=>v[x]??'');
+const plu=(k,n,l=lang)=>{const c=new Intl.PluralRules(l=='sr'?'sr':l).select(n);return PLU[k][l][c=='one'?0:c=='few'?1:2]};
+/* All times are Belgrade times, wherever the phone is. */
+const TZ='Europe/Belgrade',f_=(ts,o,l=lang)=>new Intl.DateTimeFormat(LOC[l],{timeZone:TZ,...o}).format(ts*1000);
+const hm=ts=>f_(ts,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'},'en'),key=ts=>new Intl.DateTimeFormat('en-CA',{timeZone:TZ}).format(ts*1000);
+const dnum=ts=>+key(ts).slice(8),wd=(ts,w='short',l=lang)=>f_(ts,{weekday:w},l).replace('.',''),cap=s=>s[0].toUpperCase()+s.slice(1);
+const rel=ts=>{const n=Date.now()/1000;return key(ts)==key(n)?t('today'):key(ts)==key(n+86400)?t('tomorrow'):''};
+const dlong=ts=>f_(ts,{day:'numeric',month:'long'}),dshort=ts=>f_(ts,{day:'numeric',month:'short'}).replace('.','');
+const zoned=(day,time)=>{const g=Date.parse(day+'T'+time+':00Z')/1000,off=x=>Date.parse(key(x)+'T'+hm(x)+':00Z')/1000-x,a=g-off(g);return g-off(a)};

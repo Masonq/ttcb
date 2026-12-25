@@ -1,0 +1,121 @@
+/* Liquid scene, rippling sheet edge, tab drop, drop sliders and the flying drop.
+   Plain script: shares globals with app.js (view, cur, F, go). */
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let view='games',cur=null,F={},SL=[];
+const free=g=>Math.max(0,g.n-g.k);
+/* ---------- liquid scene ---------- */
+const cv=$('#gl'),gl=cv.getContext('webgl',{antialias:false,alpha:false,powerPreference:'high-performance'});
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255),P=hex('#F64A96'),W=hex('#F1ECEF'),K=hex('#1d1c1e'),I=hex('#5663C4'),O=hex('#FF9A4D');
+// each ball: x,y,radius,colour ; view height is 2 units
+const S={
+ games:{g:'#171717',b:[[.30,.22,.56,P],[-.42,.52,.17,W],[.10,-.06,.15,P],[-.62,.12,.10,P],[.78,-.28,.12,P]]},
+ pals:{g:'#3D4899',b:[[-.40,.22,.36,W],[.44,.26,.40,P],[.05,.60,.10,P],[-.02,-.10,.09,W],[.80,-.28,.10,P]]},
+ mine:{g:'#F64A96',b:[[.34,.28,.50,W],[-.40,.44,.19,K],[-.08,.02,.12,W],[-.60,.10,.08,W],[.84,-.30,.10,K]]},
+ me:{g:'#E9E4E6',b:[[.32,.24,.50,P],[.58,.44,.30,W],[-.32,.36,.17,I],[-.12,.04,.11,P],[.82,-.24,.10,P]]},
+ bot:{g:'#3D4899',b:[[.34,.26,.44,P],[-.30,.50,.18,W],[-.06,.12,.12,W],[.82,-.22,.12,P],[-.58,.20,.08,P]]},
+ new:{g:'#171717',b:[[.40,.30,.42,W],[-.10,.40,.17,P],[.10,.02,.12,P],[.80,-.10,.12,P],[-.42,.24,.08,W]]}};
+const B=S.games.b.map(b=>({x:b[0],y:b[1]+1.4,r:b[2],vx:0,vy:0,c:[...b[3]],T:b,ph:Math.random()*6}));
+const drop={x:0,y:9,r:0,vy:0,c:[...P],on:0};
+let g0=hex('#171717'),g1=g0,gp=1,gc=[0,0],wob=.02,wv=0,ptr=null;
+const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}',FS=`precision highp float;uniform vec2 R;uniform float t,gp,wob;uniform vec3 g0,g1;uniform vec2 gc;uniform vec4 b[6];uniform vec3 c[6];
+float sm(float a,float d,float k){float h=max(k-abs(a-d),0.)/k;return min(a,d)-h*h*h*k/6.;}
+float f(vec3 p){float d=9.;for(int i=0;i<6;i++)d=sm(d,length(p-vec3(b[i].xy,b[i].z))-b[i].w,.34);
+ return d+wob*(sin(p.x*5.+t*1.7)*sin(p.y*4.3-t*1.3)+.6*sin(p.y*7.+p.z*5.+t*2.1));}
+vec3 col(vec3 p){vec3 s=vec3(0);float w=0.;for(int i=0;i<6;i++){float e=exp(-11.*(length(p-vec3(b[i].xy,b[i].z))-b[i].w));e=min(e,1e4);s+=c[i]*e;w+=e;}return s/w;}
+float box(vec2 q,vec2 h,float s){vec2 d=abs(q)-h;return smoothstep(s,-s,max(d.x,d.y));}
+void main(){vec2 u=(2.*gl_FragCoord.xy-R)/R.y;
+ float an=atan(u.y-gc.y,u.x-gc.x),rd=length(u-gc)+.05*sin(an*5.+t*3.)+.03*sin(an*9.-t*4.);
+ vec3 g=mix(g0,g1,smoothstep(.012,-.012,rd-gp*3.4));
+ float lum=dot(g,vec3(.3,.6,.1));vec3 o=g*(1.+.10*u.y);
+ vec3 p=vec3(u,-1.4);float d=1.;bool hit=false;float mn=1.,mz=0.;
+ for(int i=0;i<44;i++){d=f(p);if(d<mn){mn=d;mz=p.z;}if(d<.003){hit=true;break;}p.z+=d*.9;if(p.z>1.2)break;}
+ // contact shade on the ground
+ float sh=f(vec3(u+vec2(-.07,.13),.35));o*=1.-.34*smoothstep(.30,-.10,sh)*(lum>.1?1.:.6);
+ if(hit){vec2 e=vec2(.004,0);vec3 n=normalize(vec3(f(p+e.xyy)-f(p-e.xyy),f(p+e.yxy)-f(p-e.yxy),f(p+e.yyx)-f(p-e.yyx)));
+  vec3 a=col(p),l=normalize(vec3(-.45,.75,-.65)),v=vec3(0,0,-1);
+  float df=dot(n,l),w=clamp(df*.5+.5,0.,1.);vec3 dark=a*a*.46+g*.13;
+  vec3 k=mix(dark,a*1.06,smoothstep(.16,1.,w));
+  float fr=pow(1.-clamp(dot(n,v),0.,1.),3.);k=mix(k,mix(a,vec3(1.),.45),fr*.40*smoothstep(-.5,.7,n.y+.3));
+  k+=a*.16*pow(clamp(dot(n,normalize(vec3(.6,-.7,-.3))),0.,1.),2.);
+  vec3 r=reflect(vec3(0,0,1),n);
+  k+=.62*box(vec2(r.x+.52,r.y-.62)*mat2(.94,-.34,.34,.94),vec2(.17,.09),.05);
+  k+=.9*pow(max(dot(r,normalize(vec3(-.35,.62,-.7))),0.),220.);
+  o=k;}
+ else if(mn<.016){vec3 q=vec3(u,mz);o=mix(col(q)*.86,o,smoothstep(0.,.016,mn));}
+ gl_FragColor=vec4(o,1);}`;
+let U={},ok=false;
+if(gl){const mk=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(x));return x},p=gl.createProgram();
+ gl.attachShader(p,mk(gl.VERTEX_SHADER,VS));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,FS));gl.linkProgram(p);ok=gl.getProgramParameter(p,gl.LINK_STATUS);
+ if(ok){gl.useProgram(p);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.bindAttribLocation(p,0,'a');const a=gl.getAttribLocation(p,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);for(const n of['R','t','gp','wob','g0','g1','gc','b','c'])U[n]=gl.getUniformLocation(p,n)}}
+let q=Math.min(devicePixelRatio||1,2);
+const size=()=>{cv.width=cv.clientWidth*q|0;cv.height=cv.clientHeight*q|0;if(ok)gl.viewport(0,0,cv.width,cv.height)};
+const ro=new ResizeObserver(()=>{size();edge();if(calm)draw(0)});ro.observe(cv);
+function ground(h,at){g0=gp>=1?g1:g1;g1=hex(h);gp=calm?1:0;gc=at||[0,-1];if(!ok)cv.style.background=h}
+function scene(name,at){let s=S[name];if(name=='game'){const g=cur,k=(g.n-free(g))/g.n,r=.24+.36*k,tr=g.t;s={g:tr?'#3D4899':'#F64A96',b:[[.36,.24,r,tr?P:W],[-.34,.50,.13,tr?W:K],[-.10,.06,.10,tr?P:W],[.80,-.26,.09,tr?W:W],[-.62,.16,.07,tr?P:W]]}}
+ s.b.forEach((b,i)=>{B[i].T=b;if(calm){B[i].x=b[0];B[i].y=b[1];B[i].r=b[2];B[i].c=[...b[3]]}else{B[i].vx+=(Math.random()-.5)*2.4;B[i].vy+=(Math.random()-.2)*2.2}});if(at)ground(s.g,at);wv+=.5;if(name=='new')SL.forEach(x=>x.sync());if(calm)draw(0)}
+
+/* ---------- sheet edge that ripples ---------- */
+let ea=0,ev=0,ex=.5;
+function edge(){const v=$('#v-'+view),p=v&&v.querySelector('.edge path');if(!p)return;const w=p.ownerSVGElement.clientWidth,b=28,m=Math.max(60,Math.min(w-60,ex*w)),y=b+ea;
+ p.setAttribute('d',`M0 61V${b+32}Q0 ${b} 32 ${b}C${(32+m)/2} ${b} ${m-46} ${y} ${m} ${y}S${(w-32+m)/2} ${b} ${w-32} ${b}Q${w} ${b} ${w} ${b+32}V61Z`)}
+/* ---------- tab drop ---------- */
+let ta=37,tav=0,tb=37,tbv=0,tt=37;
+function blob(){const d=Math.abs(ta-tb),r1=25-Math.min(8,d*.09),r2=25-Math.min(13,d*.15),w=Math.max(3,Math.min(r1,r2)-d*.13),m=(ta+tb)/2,s=ta>=tb?1:0;
+ $('#blob').setAttribute('d',d<.6?`M${ta-r1} 34a${r1} ${r1} 0 1 0 ${2*r1} 0a${r1} ${r1} 0 1 0 ${-2*r1} 0Z`:`M${tb} ${34-r2}Q${m} ${34-w} ${ta} ${34-r1}A${r1} ${r1} 0 0 ${s} ${ta} ${34+r1}Q${m} ${34+w} ${tb} ${34+r2}A${r2} ${r2} 0 0 ${s} ${tb} ${34-r2}Z`)}
+
+function draw(t){if(!ok)return;const bb=[],cc=[];for(const b of B){bb.push(b.x,b.y,.1,b.r);cc.push(...b.c)}bb.push(drop.x,drop.y,-.05,Math.max(drop.r,.001));cc.push(...drop.c);
+ gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.t,t);gl.uniform1f(U.gp,gp);gl.uniform1f(U.wob,wob);gl.uniform3fv(U.g0,g0);gl.uniform3fv(U.g1,g1);gl.uniform2fv(U.gc,gc);gl.uniform4fv(U.b,bb);gl.uniform3fv(U.c,cc);gl.drawArrays(gl.TRIANGLES,0,3)}
+function drip(){const b=B[0];Object.assign(drop,{x:b.x-.12,y:b.y-b.r*.55,r:.115,vy:.05,c:[...b.c],on:1,mode:0})}
+function rain(){Object.assign(drop,{x:B[0].x,y:1.35,r:.13,vy:-.6,c:[...B[0].c],on:1,mode:1})}
+let last=0,next=2.2,slow=0,fr=0;
+function tick(ms){requestAnimationFrame(tick);if(document.hidden)return;const raw=(ms-last)/1000,dt=Math.min(.033,raw||.016),t=ms/1000;last=ms;
+ if(++fr>20){slow=slow*.94+raw*.06;if(slow>.024&&q>.9){q*=.8;slow=.012;fr=0;size()}}
+ gp=Math.min(1,gp+Math.min(.1,raw||.016)*1.5);wv+=((.012-wob)*60-wv*5)*dt;wob=Math.max(0,Math.min(.05,wob+wv*dt*.35));
+ B.forEach((b,i)=>{const T=b.T;let x=T[0]+.035*Math.sin(t*.7+b.ph),y=T[1]+.045*Math.sin(t*.9+b.ph*2);
+  if(ptr&&(i==1||i==2)){x=ptr[0]+(i-1.5)*.16;y=ptr[1]+.05}
+  const k=i?46:34,z=i?6.5:5.2;b.vx+=((x-b.x)*k-b.vx*z)*dt;b.vy+=((y-b.y)*k-b.vy*z)*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.r+=(T[2]-b.r)*Math.min(1,dt*5);b.c=b.c.map((c,j)=>c+(T[3][j]-c)*Math.min(1,dt*7))});
+ if(drop.on){drop.vy-=(drop.mode?3.4:drop.y>B[0].y-B[0].r-.16?.9:5.2)*dt;drop.y+=drop.vy*dt;
+  if(drop.mode&&drop.y<B[0].y+.1){drop.on=0;drop.r=0;drop.y=9;B[0].vy-=2.6;B[0].r+=.06;wv+=1.6}
+  if(!drop.mode&&drop.y<-1.02){const a=cv.clientWidth/cv.clientHeight;ex=(drop.x/a+1)/2;ev+=250;drop.on=0;drop.y=9;drop.r=0}}
+ else if(t>next){next=t+4.6;const v=$('#v-'+view);if(v&&v.scrollTop<60&&view!='game')drip()}
+ ev+=(-ea*260-ev*8.5)*dt;ea+=ev*dt;edge();if(view=='new')SL.forEach(x=>x.step(dt));
+ tav+=((tt-ta)*420-tav*30)*dt;ta+=tav*dt;tbv+=((tt-tb)*170-tbv*21)*dt;tb+=tbv*dt;blob();
+ const v=$('#v-'+view);if(!v||v.scrollTop<cv.clientHeight)draw(t%600)}
+const at=e=>{const r=cv.getBoundingClientRect();return[(2*(e.clientX-r.left)-r.width)/r.height,-(2*(e.clientY-r.top)-r.height)/r.height]};
+$('#app').addEventListener('pointerdown',e=>{if(e.target.closest('.head')&&!e.target.closest('button')){ptr=at(e);wv+=.6}});
+addEventListener('pointermove',e=>{if(ptr)ptr=at(e)});for(const n of['pointerup','pointercancel'])addEventListener(n,()=>ptr=null);
+
+
+/* ---------- drop sliders ---------- */
+const tap=k=>{const h=self.Telegram?.WebApp?.HapticFeedback;if(h)k=='success'||k=='warning'?h.notificationOccurred(k):k?h.impactOccurred(k):h.selectionChanged();else if(navigator.vibrate&&navigator.userActivation?.hasBeenActive)navigator.vibrate(k?12:5)};
+function slider(id,key,min,max,step,marks,fmt){const el=$('#s-'+id),o=$('#o-'+id),M=36,Y=44;let w=300,x=0,v=0,tx=0,L_=0,lv=0,q0=0,qv=0,hold=false,was=null;
+ el.innerHTML=`<svg aria-hidden="true"><rect class="tr" x="${M-10}" y="${Y-6}" height="12" rx="6"/><g></g><path class="fi"/><ellipse class="fi"/><text></text></svg>`;
+ const S_=el.firstChild,rect=S_.querySelector('rect'),dots=S_.querySelector('g'),path=S_.querySelector('path'),txt=S_.lastChild,th=S_.querySelector('ellipse');
+ const X=n=>M+(n-min)/(max-min)*(w-2*M),V=p=>Math.max(min,Math.min(max,min+Math.round((p-M)/(w-2*M)*(max-min)/step)*step));
+ const lay=()=>{w=el.clientWidth||300;rect.setAttribute('width',Math.max(0,w-2*M+20));dots.innerHTML=marks.map(m=>`<circle class="dt" cx="${X(m)}" cy="${Y}" r="2.5" data-n="${m}"/><text class="lb" x="${X(m)}" y="93">${m||'0'}</text>`).join('')};
+ const paint=()=>{const n=F[key];txt.textContent=n;if(o.textContent!=fmt(n)){o.textContent=fmt(n);if(!calm&&was!==null)o.animate([{transform:`translateY(${n>was?9:-9}px)`,opacity:.35},{transform:'none',opacity:1}],{duration:190,easing:'cubic-bezier(.2,1.3,.4,1)'})}was=n;
+  dots.querySelectorAll('.dt').forEach(d=>{d.setAttribute('r',+d.dataset.n==n?0:2.5)});el.setAttribute('aria-valuemin',min);el.setAttribute('aria-valuemax',max);el.setAttribute('aria-valuenow',n);el.setAttribute('aria-valuetext',fmt(n));
+  if(id=='n'&&view=='new'){B[0].T=[.40,.30,.24+.30*(n-min)/(max-min),W]}else if(view=='new')B[1].T=[-.10,.40,.09+.17*n/max,P]};
+ const set=n=>{if(n===F[key])return;const m=marks.includes(n);F[key]=n;tap(m?'light':0);q0+=m?.16:.05;paint()};
+ const draw_=()=>{const s=Math.min(.34,Math.abs(v)/2400),over=x<M?M-x:x>w-M?x-w+M:0,R=26-7*Math.min(1,Math.max(0,L_))+q0*10,rx=R*(1+s-Math.min(.25,over/60)),ry=R*(1-s*.45+Math.min(.2,over/80)),sx=Math.max(M-4,x-rx*2.1),l=Math.max(0,L_);
+  th.setAttribute('cx',x);th.setAttribute('cy',Y);th.setAttribute('rx',Math.max(1,rx));th.setAttribute('ry',Math.max(1,ry));
+  let d=x-rx*.9<M+4?`M${M-4} ${Y-6}a6 6 0 0 0 0 12L${Math.max(M-4,x)} ${Y+6}V${Y-6}Z`:`M${M-4} ${Y-6}A6 6 0 0 0 ${M-4} ${Y+6}L${sx} ${Y+6}C${(sx+x-rx)/2} ${Y+6} ${x-rx*.9} ${Y+ry} ${x} ${Y+ry}A${rx} ${ry} 0 0 0 ${x} ${Y-ry}C${x-rx*.9} ${Y-ry} ${(sx+x-rx)/2} ${Y-6} ${sx} ${Y-6}Z`;
+  const by=Y-l*70,bx=x-v*.012*l,br=26+6*l+q0*6;
+  if(l>.02){d+=`M${bx-br} ${by}a${br} ${br} 0 1 1 ${2*br} 0a${br} ${br} 0 1 1 ${-2*br} 0Z`;
+   if(l<.86){const k=1-l/.86,nk=2+20*k,my=(Y+by)/2,a=Math.min(rx,R)*.86,c_=br*.86;d+=`M${x-a} ${Y-ry*.45}Q${(x+bx)/2-nk} ${my} ${bx-c_} ${by+br*.5}L${bx+c_} ${by+br*.5}Q${(x+bx)/2+nk} ${my} ${x+a} ${Y-ry*.45}Z`}}
+  path.setAttribute('d',d);txt.setAttribute('x',bx);txt.setAttribute('y',by+7);txt.style.fontSize=(String(F[key]).length>3?17:20)+4*l+'px'};
+ const move=e=>{let p=e.clientX-el.getBoundingClientRect().left;set(V(p));tx=p<M?M-(M-p)*.22:p>w-M?w-M+(p-w+M)*.22:p};
+ el.addEventListener('pointerdown',e=>{if(e.button)return;hold=true;try{el.setPointerCapture(e.pointerId)}catch{}move(e);tap('soft')});
+ el.addEventListener('pointermove',e=>hold&&move(e));
+ const up=()=>{if(!hold)return;hold=false;tx=X(F[key]);tap('light');qv-=3;if(calm){x=tx;draw_()}};el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+ el.addEventListener('keydown',e=>{const k={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:5,PageDown:-5}[e.key],n=e.key=='Home'?min:e.key=='End'?max:k?Math.max(min,Math.min(max,F[key]+k*step)):null;if(n===null)return;e.preventDefault();set(n);tx=X(n);if(calm){x=tx;draw_()}});
+ const ro2=new ResizeObserver(()=>{lay();paint();x=tx=X(F[key]);draw_()});ro2.observe(el);
+ return{sync(){paint();if(!hold){tx=X(F[key]);if(calm){x=tx;draw_()}}},step(dt){for(let i=0;i<2;i++){const h=dt/2,k=hold?900:260,z=hold?46:19;v+=((tx-x)*k-v*z)*h;x+=v*h;lv+=(((hold?1:0)-L_)*(hold?330:240)-lv*(hold?22:17))*h;L_+=lv*h;qv+=(-q0*420-qv*15)*h;q0+=qv*h}draw_()}}}
+const wait=ms=>new Promise(r=>setTimeout(r,calm?0:ms));
+async function fly(from,to,color){if(calm||!from||!to)return;const A=$('#app').getBoundingClientRect(),s=from.getBoundingClientRect(),e=to.getBoundingClientRect(),fl=document.createElement('div');fl.className='fly';fl.style.background=color;$('#app').append(fl);
+ const c=q=>[q.left-A.left+q.width/2-32,q.top-A.top+q.height/2-32],[x0,y0]=c(s),[x1,y1]=c(e),top=Math.min(y0,y1)-90,K_=[],s0=Math.min(1,s.height/64),s1=e.height/64;let px=x0,py=y0;
+ for(let i=0;i<=24;i++){const k=i/24,m=1-k,x=m*m*x0+2*m*k*((x0+x1)/2)+k*k*x1,y=m*m*y0+2*m*k*top+k*k*y1,dx=x-px,dy=y-py,sp=Math.min(.45,Math.hypot(dx,dy)/70),a=i?Math.atan2(dy,dx):-1.57,z=s0+(s1-s0)*k;K_.push({transform:`translate(${x}px,${y}px) rotate(${a}rad) scale(${(1+sp)*z},${(1-sp*.6)*z})`});px=x;py=y}
+ await fl.animate(K_,{duration:620,easing:'cubic-bezier(.45,.05,.6,1)'}).finished;fl.remove()}
+async function show(el,at=.5){if(!el)return;const v=$('#v-game'),A=$('#app').getBoundingClientRect(),q=el.getBoundingClientRect();if(q.bottom>A.bottom-110||q.top<A.top+60){v.scrollTo({top:v.scrollTop+q.top-A.top-A.height*at,behavior:calm?'auto':'smooth'});await wait(420)}}
+const land=i=>{const x=$$('.seat')[i]?.querySelector('i');x&&!calm&&x.animate([{transform:'scale(1.5,.45)'},{transform:'scale(.8,1.25)',offset:.35},{transform:'scale(1.1,.92)',offset:.65},{transform:'none'}],{duration:700,easing:'ease-out'})};
