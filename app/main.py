@@ -21,7 +21,7 @@ from .bot import Bot
 from .core import Core, Err
 from .db import DB
 from .news import News
-from .texts import LANGS, loc
+from .texts import loc
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)   # its request log would print the token
@@ -176,7 +176,6 @@ async def act(gid: int, act: str, u=Depends(me)):
 
 
 class Me(BaseModel):
-    lang: str | None = None
     n_remind: bool | None = None
     n_new: bool | None = None
     dm: bool | None = None
@@ -184,8 +183,6 @@ class Me(BaseModel):
 
 @app.post("/api/me")
 async def set_me(b: Me, u=Depends(me)):
-    if b.lang in LANGS:
-        d.x("update users set lang=? where id=?", b.lang, u["id"])
     for k in ("n_remind", "n_new"):
         if getattr(b, k) is not None:
             d.x(f"update users set {k}=? where id=?", int(getattr(b, k)), u["id"])

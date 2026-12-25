@@ -66,6 +66,8 @@ T = {
  "hello": ("Привет! Это бот клуба TTCB. Здесь запись на практики и турниры по настольному теннису в Белграде.\nЗа несколько часов до игры я спрошу, придёте ли вы.",
            "Hi! This is the TTCB club bot. Sign up here for table tennis practices and tournaments in Belgrade.\nA few hours before each game I'll ask if you're coming.",
            "Zdravo! Ovo je bot kluba TTCB. Ovde se prijavljujete za prakse i turnire u stonom tenisu u Beogradu.\nNekoliko sati pre termina pitaću da li dolazite."),
+ "short": ("Запись на настольный теннис в Белграде: практики, турниры, поиск партнёра", "Table tennis in Belgrade: practices, tournaments, partners", "Stoni tenis u Beogradu: prakse, turniri, partneri"),
+ "count": ("Идут {y} из {n}. В резерве: {r}.", "Going: {y} of {n}. In reserve: {r}.", "Igra {y} od {n}. U rezervi: {r}."),
  "b_open": ("Открыть приложение", "Open the app", "Otvori aplikaciju"),
  "b_yes": ("Приду", "I'm coming", "Dolazim"), "b_no": ("Не смогу", "Can't make it", "Ne mogu"),
  "b_join": ("Записаться", "Sign up", "Prijavi se"), "b_res": ("В резерв", "Join reserve", "U rezervu"),

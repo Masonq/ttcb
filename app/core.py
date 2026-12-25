@@ -3,7 +3,9 @@ messages go to the outbox table, app/bot.py delivers them."""
 import json
 import time
 from datetime import timedelta
+from html import escape
 
+from .cards import LOOK
 from .texts import hm, line, loc, stamp, t
 
 H = 3600
@@ -13,6 +15,16 @@ WINDOW = H           # asked at start-ask, answers are due one hour later
 
 class Err(Exception):
     pass
+
+
+class Line:
+    """The game in one line, in the reader's language; keeps the game itself for the picture."""
+
+    def __init__(self, g):
+        self.g = g
+
+    def __call__(self, lang):
+        return line(lang, self.g)
 
 
 class Core:
@@ -46,8 +58,15 @@ class Core:
             return
         lang = self.d.val("select lang from users where id=?", uid) or "ru"
         a = {n: (v(lang) if callable(v) else v) for n, v in k.items()}
+        html = t(lang, key, **{n: f"<b>{escape(str(v))}</b>" if n in ("g", "old", "who") else escape(str(v)) for n, v in a.items()})
+        card = ""
+        if key in LOOK and "g" in k:
+            card = {"key": key, **{x: k["g"].g[x] for x in ("type", "title", "start", "loc_name")}}
+        elif key in ("seek", "seek0"):
+            card = {"key": "seek", "who": k["who"]}
+        card = card and json.dumps(card, ensure_ascii=False)
         rows = [[{"text": t(lang, x), "do": y} for x, y in row] for row in kb or []]
-        self.d.x("insert into outbox(user,text,kb,created,admin,entry) values(?,?,?,?,?,?)", uid, t(lang, key, **a), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry)
+        self.d.x("insert into outbox(user,text,kb,created,admin,entry,html,card) values(?,?,?,?,?,?,?,?)", uid, t(lang, key, **a), json.dumps(rows, ensure_ascii=False) if rows else "", self.now(), admin, entry, html, card)
 
     def admins(self, key, kb=None, **k):
         for u in self.d.all("select id from users where admin=1"):
@@ -55,7 +74,7 @@ class Core:
 
     @staticmethod
     def _g(g):
-        return lambda l: line(l, g)
+        return Line(g)
 
     def _open(self, g):
         return [[["b_open", f"open:{g['id']}"]]]

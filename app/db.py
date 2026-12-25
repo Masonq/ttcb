@@ -28,7 +28,7 @@ create table if not exists news(id integer primary key, ts real, text text, phot
 create table if not exists replies(seek integer, user integer, primary key(seek,user));
 create table if not exists outbox(
   id integer primary key, user integer not null, text text not null, kb text default '', created real,
-  sent integer default 0, tries integer default 0, admin integer default 0, entry integer);
+  sent integer default 0, tries integer default 0, admin integer default 0, entry integer, html text default '', card text default '');
 create index if not exists out_pending on outbox(sent,id);
 create table if not exists kv(k text primary key, v text);
 """
@@ -49,6 +49,12 @@ class DB:
                 self.c.execute(f"alter table seeks add column {col} text default ''")
         if "loc" not in have:
             self.c.execute("alter table seeks add column loc integer")
+        have = {r[1] for r in self.c.execute("pragma table_info(outbox)")}
+        for col in ("html", "card"):
+            if col not in have:
+                self.c.execute(f"alter table outbox add column {col} text default ''")
+        if "art" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:
+            self.c.execute("alter table games add column art text default ''")
         if not self.one("select 1 from locations"):
             q = "https://www.google.com/maps/search/?api=1&query="
             for i, (n, a, s, act) in enumerate([

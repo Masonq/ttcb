@@ -2,10 +2,14 @@
 import asyncio
 import json
 import logging
+import re
 from html import escape
 
 import httpx
 
+STYLE = {"y": "success", "j": "success", "n": "danger", "open": "primary"}
+
+from . import cards
 from .core import Err
 from .texts import KIND, T, day, hm, line, t
 
@@ -31,6 +35,35 @@ class Bot:
             log.warning("%s: %s", m, r.get("description"))
         return r
 
+    async def pic(self, method, card, **k):
+        """Send or replace a picture. Telegram keeps the file, so each card is uploaded once."""
+        key, make = card
+        fid = self.d.get("pic:" + key)
+        edit = method == "editMessageMedia"
+        for _ in range(2):
+            ref = fid or "attach://p"
+            body = dict(k)
+            if edit:
+                body["media"] = {"type": "photo", "media": ref, "caption": body.pop("caption"), "parse_mode": body.pop("parse_mode", "HTML")}
+            else:
+                body["photo"] = ref
+            if fid:
+                r = await self.api(method, **body)
+                if r.get("ok") or r.get("error_code") != 400 or "file" not in r.get("description", ""):
+                    return r
+                fid = None      # Telegram has forgotten the file, upload again
+                continue
+            try:
+                r = (await self.h.post(self.base + method, data={a: b if isinstance(b, str) else json.dumps(b) for a, b in body.items()}, files={"p": ("ttcb.jpg", make(), "image/jpeg")})).json()
+            except (httpx.HTTPError, ValueError) as e:
+                return {"ok": False, "error_code": 0, "description": type(e).__name__}
+            if r.get("ok"):
+                self.d.put("pic:" + key, r["result"]["photo"][-1]["file_id"])
+            elif r.get("error_code") not in (403, 429):
+                log.warning("%s: %s", method, r.get("description"))
+            return r
+        return r
+
     # ---------- keyboards
     def kb(self, rows, lang="ru"):
         out = []
@@ -39,11 +72,11 @@ class Bot:
             for b in row:
                 do = b["do"]
                 if do.startswith("open:"):
-                    line_.append({"text": b["text"], "web_app": {"url": f"{self.app_url}/?g={do[5:]}"}})
+                    line_.append({"style": "primary", "text": b["text"], "web_app": {"url": f"{self.app_url}/?g={do[5:]}"}})
                 elif do.startswith("url:"):
                     line_.append({"text": b["text"], "url": do[4:]})
                 else:
-                    line_.append({"text": b["text"], "callback_data": do})
+                    line_.append({"text": b["text"], "callback_data": do, **({"style": STYLE[do[0]]} if do[0] in STYLE else {})})
             out.append(line_)
         return {"inline_keyboard": out}
 
@@ -56,8 +89,8 @@ class Bot:
         own = int(un.lower() in self.owners if un else 0)
         self.d.x("insert into users(id,name,username,photo,lang,admin,created) values(?,?,?,?,?,?,?) "
                  "on conflict(id) do update set name=excluded.name,username=excluded.username,"
-                 "photo=case when excluded.photo!='' then excluded.photo else photo end,admin=max(admin,excluded.admin)",
-                 f["id"], name, un, f.get("photo_url", "") or "", lang, own, self.c.now())
+                 "photo=case when excluded.photo!='' then excluded.photo else photo end,lang=case when ? then excluded.lang else lang end,admin=max(admin,excluded.admin)",
+                 f["id"], name, un, f.get("photo_url", "") or "", lang, own, self.c.now(), bool(lc))
         if dm is not None:
             self.d.x("update users set dm=? where id=?", dm, f["id"])
         return self.d.one("select * from users where id=?", f["id"])
@@ -71,6 +104,19 @@ class Bot:
         self.d.put("bot", self.name)
         await self.api("deleteWebhook", drop_pending_updates=False)
         await self.api("setChatMenuButton", menu_button={"type": "web_app", "text": "TTCB", "web_app": {"url": self.app_url + "/"}})
+        for l in ("", "ru", "sr", "en"):
+            lang = {"": "en"}.get(l, l)
+            await self.api("setMyDescription", description=t(lang, "hello"), **({"language_code": l} if l else {}))
+            await self.api("setMyShortDescription", short_description=t(lang, "short"), **({"language_code": l} if l else {}))
+        if not self.d.get("avatar"):
+            try:
+                r = (await self.h.post(self.base + "setMyProfilePhoto", data={"photo": json.dumps({"type": "static", "photo": "attach://p"})}, files={"p": ("a.jpg", (cards.ART / "avatar.jpg").read_bytes(), "image/jpeg")})).json()
+                if r.get("ok"):
+                    self.d.put("avatar", 1)
+                else:
+                    log.warning("avatar: %s", r.get("description"))
+            except (httpx.HTTPError, ValueError):
+                pass
         await self.api("setMyCommands", commands=[{"command": "start", "description": "TTCB"}], scope={"type": "all_private_chats"})
         return True
 
@@ -115,11 +161,11 @@ class Bot:
                     rows = [[{"text": t(me["lang"], "b_open"), "do": f"open:{g['id']}"}]]
                     if self.c.is_open(g) and not self.c.mine(g["id"], me["id"]):
                         rows.insert(0, [{"text": t(me["lang"], "b_join"), "do": f"j:{g['id']}"}])
-                    return await self.api("sendMessage", chat_id=f["id"], text=line(me["lang"], g), reply_markup=self.kb(rows))
-            langs = [{"text": n, "callback_data": "l:" + k} for k, n in (("ru", "Русский"), ("en", "English"), ("sr", "Srpski"))]
+                    n, r = len(self.c.people(g["id"], "main")), len(self.c.people(g["id"], "reserve"))
+                    return await self.pic("sendPhoto", cards.game_card("post" if g["status"] != "cancelled" else "off", me["lang"], g), chat_id=f["id"], parse_mode="HTML",
+                                          caption=f"<b>{escape(line(me['lang'], g))}</b>\n{t(me['lang'], 'count', y=n, n=g['seats'], r=r)}", reply_markup=self.kb(rows))
             k = self.kb([[{"text": t(me["lang"], "b_open"), "do": "open:0"}]])
-            k["inline_keyboard"].append(langs)
-            return await self.api("sendMessage", chat_id=f["id"], text=t(me["lang"], "hello"), reply_markup=k)
+            return await self.pic("sendPhoto", cards.hello_card(me["lang"]), chat_id=f["id"], caption=t(me["lang"], "hello"), reply_markup=k)
         # in the club chat: an organiser writes /here and the bot posts games there from now on
         if chat.get("type") in ("group", "supergroup") and txt.split("@")[0].strip() == "/here":
             me = self.user(f)
@@ -138,11 +184,6 @@ class Bot:
         async def ans(key=None, **k):
             await self.api("answerCallbackQuery", callback_query_id=q["id"], **({"text": t(lang, key)} if key else {}), **k)
 
-        if act == "l" and arg in ("ru", "en", "sr"):
-            self.d.x("update users set lang=? where id=?", arg, uid)
-            await ans("c_ok")
-            k = self.kb([[{"text": t(arg, "b_open"), "do": "open:0"}]])
-            return await self.api("editMessageText", chat_id=uid, message_id=q["message"]["message_id"], text=t(arg, "hello"), reply_markup=k)
         if not arg.isdigit():
             return await ans()
         try:
@@ -178,7 +219,14 @@ class Bot:
                 self.d.x("update outbox set sent=2 where id=?", m["id"])   # stays readable in the app
                 continue
             k = {"reply_markup": self.kb(json.loads(m["kb"]))} if m["kb"] else {}
-            r = await self.api("sendMessage", chat_id=m["user"], text=m["text"], **k)
+            body = m["html"] or escape(m["text"])
+            if m["card"]:
+                g = json.loads(m["card"])
+                lang = self.d.val("select lang from users where id=?", m["user"])
+                card = cards.seek_card(lang, g["who"]) if g["key"] == "seek" else cards.game_card(g["key"], lang, g)
+                r = await self.pic("sendPhoto", card, chat_id=m["user"], caption=body, parse_mode="HTML", **k)
+            else:
+                r = await self.api("sendMessage", chat_id=m["user"], text=body, parse_mode="HTML", **k)
             if r.get("ok"):
                 self.d.x("update outbox set sent=1 where id=?", m["id"])
             elif r.get("error_code") == 429:
@@ -200,19 +248,28 @@ class Bot:
 
     def post(self, g):
         main, res = self.c.people(g["id"], "main"), self.c.people(g["id"], "reserve")
-        name = g["title"] or KIND[g["type"]][0]
-        s = f"<b>{escape(name)}</b>\n{day('ru', g['start'])}, {hm(g['start'])}\n<a href=\"{escape(g['loc_map'], True)}\">{escape(g['loc_name'])}</a>, {escape(g['loc_addr'])}\n"
-        s += (f"{g['fee']} RSD наличными на месте" if g["fee"] else "Бесплатно") + f"\n\n<b>Идут {len(main)} из {g['seats']}</b>\n"
-        s += "\n".join(f"{i}. {escape(e['name'])}" + (" ✓" if e["confirm"] == "yes" and g["asked"] else "") for i, e in enumerate(main, 1))
-        if res:
-            s += "\n\n<b>Резерв</b>\n" + "\n".join(f"{i}. {escape(e['name'])}" for i, e in enumerate(res, 1))
-        if g["status"] == "cancelled":
-            s = f"<b>Игра отменена</b>\n\n<s>{escape(name)}, {day('ru', g['start'])}, {hm(g['start'])}</s>"
+        off = g["status"] == "cancelled"
+        head = f"<b>{escape(g['title'] or KIND[g['type']][0])}</b>\n{day('ru', g['start'])}, {hm(g['start'])}\n<a href=\"{escape(g['loc_map'], True)}\">{escape(g['loc_name'])}</a>, {escape(g['loc_addr'])}\n"
+        head += f"{g['fee']} RSD наличными на месте" if g["fee"] else "Бесплатно"
+        if off:
+            return "<b>Игра отменена</b>", {"inline_keyboard": []}, cards.game_card("off", "ru", g)
+
+        def lists(short, most):
+            def block(title, p, tick):
+                nm = [(e["name"].split(" ")[0] if short else e["name"])[:28] + (" ✓" if tick and e["confirm"] == "yes" else "") for e in p]
+                tail = f"\nи ещё {len(nm) - most}" if len(nm) > most else ""
+                body = "\n".join(f"{i}. {escape(x)}" for i, x in enumerate(nm[:most], 1)) + tail
+                return f"\n\n<b>{title}</b>" + (f"\n<blockquote expandable>{body}</blockquote>" if nm else "")
+            return block(f"Идут {len(main)} из {g['seats']}", main, g["asked"]) + (block("Резерв", res, 0) if res else "")
+        for short, most in ((0, 99), (1, 99), (1, 25), (1, 12)):      # a caption holds 1024 characters
+            text = head + lists(short, most)
+            if len(re.sub("<[^>]+>", "", text)) < 960:
+                break
         rows = []
         if self.c.is_open(g):
             full = len(main) >= g["seats"] or res
-            rows = [[{"text": T["b_res" if full else "b_join"][0], "callback_data": f"j:{g['id']}"}], [{"text": "Подробнее", "url": f"https://t.me/{self.name}?start=g{g['id']}"}]]
-        return s[:4000], {"inline_keyboard": rows}
+            rows = [[{"text": T["b_res" if full else "b_join"][0], "callback_data": f"j:{g['id']}", "style": "primary" if full else "success"}], [{"text": "Подробнее", "url": f"https://t.me/{self.name}?start=g{g['id']}"}]]
+        return text, {"inline_keyboard": rows}, cards.game_card("post", "ru", g)
 
     async def posts(self):
         while True:
@@ -223,16 +280,20 @@ class Bot:
             for row in self.d.all("select id from games where dirty=1 and (status='open' or msg is not null)"):
                 g = self.c.game(row["id"])
                 self.d.x("update games set dirty=0 where id=?", g["id"])
-                text, kb = self.post(g)
-                k = dict(chat_id=int(chat), text=text, parse_mode="HTML", reply_markup=kb, link_preview_options={"is_disabled": True})
-                if g["msg"]:
-                    r = await self.api("editMessageText", message_id=g["msg"], **k)
-                    if r.get("error_code") == 400 and "not found" in r.get("description", ""):
-                        self.d.x("update games set msg=null,dirty=1 where id=?", g["id"])
-                else:
-                    r = await self.api("sendMessage", **k, **self._thread())
+                text, kb, card = self.post(g)
+                k = dict(chat_id=int(chat), caption=text, parse_mode="HTML", reply_markup=kb)
+                if not g["msg"]:
+                    r = await self.pic("sendPhoto", card, **k, **self._thread())
                     if r.get("ok"):
-                        self.d.x("update games set msg=? where id=?", r["result"]["message_id"], g["id"])
+                        self.d.x("update games set msg=?,art=? where id=?", r["result"]["message_id"], card[0], g["id"])
+                elif g["art"] == card[0]:
+                    r = await self.api("editMessageCaption", message_id=g["msg"], **k)
+                else:
+                    r = await self.pic("editMessageMedia", card, message_id=g["msg"], **k)
+                    if r.get("ok"):
+                        self.d.x("update games set art=? where id=?", card[0], g["id"])
+                if r.get("error_code") == 400 and "not found" in r.get("description", ""):
+                    self.d.x("update games set msg=null,dirty=1 where id=?", g["id"])
                 if r.get("error_code") in (0, 429):
                     self.d.x("update games set dirty=1 where id=?", g["id"])
                     await asyncio.sleep(r.get("parameters", {}).get("retry_after", 5) + 1)

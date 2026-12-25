@@ -31,7 +31,7 @@ function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[da
 
 /* ---------- navigation */
 function goTo(v,e,back){if(!back&&!TABS.includes(v))stack.push(view);if(TABS.includes(v))stack=[];
- const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));el.scrollTop=0;
+ const el=$('#v-'+v);view=v;$$('.view').forEach(x=>x.classList.toggle('on',x==el));el.scrollTop=0;$('#cap').classList.remove('on');
  const tab=TABS.indexOf(v);$('#tabs').classList.toggle('off',tab<0);$('#cta').classList.toggle('on',v=='game'||v=='new'||v=='seek');
  if(tab>=0){tt=37+74*tab;if(calm){ta=tb=tt;blob()}$$('#tabs button').forEach((b,i)=>i==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'))}
  if(TG)stack.length?tg.BackButton.show():tg.BackButton.hide();
@@ -52,8 +52,8 @@ function render(){if(!S)return;
  if(view=='pals')$('#pals').innerHTML=`<button class="next" data-n="seek" style="margin-bottom:0"><span class="bt"><span><b style="font-size:24px;display:block;line-height:1.2">${t('mkseek')}</b><span style="display:block;margin-top:6px">${t('mkseeks')}</span></span><span class="plus">${ic('plus')}</span></span></button><h2>${t('others')}</h2>`+(S.seeks.map(p=>`<div class="post"><div class="bt"><div class="who" style="--c:${C[p.hue]}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><br><span class="mut">${p.level?t('l'+p.level):dshort(p.created)}</span></div></div></div><div class="wrap tags">${tags(p)}</div>${p.text?`<p>${esc(p.text)}</p>`:'<p></p>'}${p.mine?`<div class="bt"><span class="mut">${t('repl',{n:p.n})}</span><button class="mini" style="background:var(--sheet)" id="ds" data-x="${p.id}">${t('del')}</button></div>`:p.said?p.username?`<button class="play ok" data-w="${esc(p.username)}">${t('write')}</button>`:`<div class="play ok wa">${t('told')}</div>`:`<button class="play" data-p="${p.id}">${t('play')}</button>`}</div>`).join('')||empty(t('noseek')));
  if(view=='mine'){const m=S.games.filter(g=>g.me&&g.open);$('#mc').textContent=m.length?t('ahead',{n:m.length}):t('nothing');
   $('#mine').innerHTML=(m.map(row).join('')||`<button class="next" data-v="games"><span class="bt"><b style="font-size:20px">${t('pick')}</b>${ic('chevron-right')}</span></button>`)+(S.past.length?`<h2>${t('played')}</h2>`+S.past.map(row).join(''):'')}
- if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);
-  $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${t('gplayed')}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('lang')}</h2><div class="wrap" id="lg">${chip('ru','Русский',lang=='ru')+chip('en','English',lang=='en')+chip('sr','Srpski',lang=='sr')}</div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)+sw('n_new','calendar-event',t('n2'),u.n_new)}`+
+ if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);const af=$('#v-me .logo');if(u.photo&&af.dataset.p!=u.photo){af.dataset.p=u.photo;const i=new Image;i.onload=()=>af.src=u.photo;i.src=u.photo}
+  $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)+sw('n_new','calendar-event',t('n2'),u.n_new)}`+
   (u.admin?`<h2>Для админа</h2>${S.chat?'':`<div class="hint">Чтобы игры сами появлялись в чате клуба, добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите в чате <b>/here</b></div>`}<button class="next" data-n="new" style="margin:10px 0 6px"><span class="bt"><b style="font-size:20px">Создать игру</b>${ic('plus')}</span></button><button class="set" data-n="people">${ic('users')}<span>Игроки</span>${ic('chevron-right')}</button><button class="set" data-n="locs">${ic('map-pin')}<span>Локации</span>${ic('chevron-right')}</button>`:'')}
  if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo')}
@@ -164,7 +164,6 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
   else if(p=='kp'){Q.parts.has(k)?Q.parts.delete(k):Q.parts.add(k);seekForm()}
   else if(p=='kl'){Q.loc=+k;seekForm()}else if(p=='kv'){Q.level=Q.level==k?'':k;seekForm()}
   else if(p=='locs'){loc=+k;render();ev+=120;ex=.5}
-  else if(p=='lg'){lang=k;S.user.lang=k;S.raw='';words();S.games=S.games.map(norm);S.past=S.past.map(norm);render();wv+=.8;api('me','POST',{lang:k}).then(()=>load()).catch(oops)}
   else{if(p=='nl')F.loc=+k;if(p=='nd')F.day=k;if(p=='nt')F.h=k;if(p=='na')F.ask=+k;if(p=='nr')F.auto=+k;form()}}
  else if(x=c('[data-pe]')){const i=+x.dataset.pe;openE=openE==i?null:i;ppl()}
  else if(x=c('#ro')){if(arm(x,'Точно?')){try{people=await api(`admin/people/${x.dataset.x}/admin`,'POST');ppl()}catch(y){oops(y)}}}
@@ -179,6 +178,9 @@ app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='ti'
 const typing=()=>document.activeElement?.matches?.('input,textarea')||armed;
 setInterval(()=>{if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news'].includes(view))refresh()},8000);
 document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)return;try{if((await api('version')).v!=V&&!['new','seek'].includes(view)&&!typing())return location.reload()}catch{}if(!busy&&!typing()&&!['new','seek','news','locs'].includes(view))refresh()});
+
+/* the sheet scrolled under the phone's status bar: keep clock and Telegram buttons readable */
+const cap_=()=>{const v=$('#v-'+view);$('#cap').classList.toggle('on',v.scrollTop>v.querySelector('.head').offsetHeight-70)};app.addEventListener('scroll',cap_,true);
 
 /* ---------- start */
 F={n:16,p:500};
