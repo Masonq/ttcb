@@ -301,7 +301,7 @@ app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=t
  if(f.id=='sa'){const n=staff?.admins.length;staff=await api('admin/staff','POST',{username:$('#sn').value});f.reset();tap('success');render();say(staff.admins.length>n?'Админ добавлен':'Записал. Станет админом, когда откроет бота')}
  if(f.id=='gf'){cur=full(await api(`admin/games/${cur.id}/guest`,'POST',{name:$('#gn').value}));render();scene('game')}
  if(f.dataset.lf!=null){const d=Object.fromEntries(new FormData(f)),id=+f.dataset.lf,l=S.locs.find(l=>l.id==id);await api('admin/locs'+(id?'/'+id:''),id?'PUT':'POST',{...d,active:l?!!l.active:true});editL=null;await load();say('Сохранено')}}catch(x){oops(x)}busy=false});
-app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='cq')clubView();if(e.target.id=='ti')F.title=e.target.value});
+app.addEventListener('input',e=>{if(e.target.id=='pq'){ppl();keys(true)}if(e.target.id=='cq'){clubView();keys(true)}if(e.target.id=='ti')F.title=e.target.value});
 /* fresh data while the screen is open; a new release reloads the page by itself */
 const typing=()=>SL.some(x=>x.held())||document.activeElement?.matches?.('input,textarea')||armed;
 setInterval(()=>{if(!document.hidden&&view=='club')loadClub();if(!document.hidden&&S&&!busy&&!typing()&&!['new','locs','seek','news','staff','score','club','tour'].includes(view))refresh()},8000);
@@ -309,6 +309,24 @@ document.addEventListener('visibilitychange',async()=>{if(document.hidden||!S)re
 
 /* the sheet scrolled under the phone's status bar: keep clock and Telegram buttons readable */
 const cap_=()=>{const v=$('#v-'+view);fade(v);$('#cap').classList.toggle('on',v.scrollTop>v.querySelector('.head').offsetHeight-70)};app.addEventListener('scroll',cap_,true);
+
+/* ---------- the keyboard: the field being written in always stays in sight.
+   Some phones shrink the page, others lay the keyboard over it, so the height is pinned and the hidden part is measured */
+const fld=e=>!!e?.matches?.('input,textarea')&&app.contains(e),seekF='#pq,#cq';let kbT=0,kbOff=0;
+function keys(now){const el=document.activeElement;if(!fld(el))return;if(scrollY)scrollTo(0,0);
+ const vv=self.visualViewport,A=app.getBoundingClientRect(),bot=vv?vv.offsetTop+vv.height:innerHeight,hid=Math.max(0,Math.round(A.bottom-bot)),on=hid>80;
+ app.style.setProperty('--kb',(on?hid:0)+'px');app.classList.toggle('kb',on);if(!on)return;
+ const v=el.closest('.view'),top=A.top+SAFE()+56,room=bot-top,f=el.closest('form'),q=(f&&f.offsetHeight<room-24?f:el).getBoundingClientRect(),
+  want=el.matches(seekF)?top+8:top+Math.max(12,(room-q.height)/2),d=q.top-want;   /* a search goes to the top so that the results fit under it, other fields to the middle */
+ if(Math.abs(d)>4)v.scrollTo({top:v.scrollTop+d,behavior:now||calm?'auto':'smooth'})}
+const keysSoon=()=>{clearTimeout(kbT);kbT=setTimeout(keys,70)};
+app.addEventListener('focusin',e=>{if(!fld(e.target))return;clearTimeout(kbOff);if(!app.style.height)app.style.height=app.offsetHeight+'px';keysSoon();setTimeout(keys,420)});
+app.addEventListener('focusout',()=>{clearTimeout(kbOff);kbOff=setTimeout(()=>{if(fld(document.activeElement))return;app.style.height='';app.style.setProperty('--kb','0px');app.classList.remove('kb');if(scrollY)scrollTo(0,0)},180)});
+self.visualViewport?.addEventListener('resize',keysSoon);addEventListener('resize',keysSoon);if(TG)tg.onEvent('viewportChanged',keysSoon);
+app.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('input')&&!e.target.closest('form'))e.target.blur()});
+/* a tap outside the field, or a swipe through the results, puts the keyboard away */
+app.addEventListener('touchend',e=>{const a=document.activeElement;if(fld(a)&&down&&!down.far&&!e.target.closest('input,textarea,button,a,label'))a.blur()},{passive:true});
+app.addEventListener('touchmove',e=>{const a=document.activeElement;if(fld(a)&&a.matches(seekF)&&down&&Math.abs(e.touches[0].clientY-down.y)>28)a.blur()},{passive:true});
 
 /* ---------- start */
 F={n:16,p:500,ask:4,offer:20};Q={day:'any',part:'',loc:0,level:2};

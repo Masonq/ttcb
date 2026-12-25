@@ -186,5 +186,7 @@ liq-pill{position:absolute;inset:0;pointer-events:none;z-index:0}liq-pill svg{wi
 .row.tr .i{color:var(--mut)}.w1{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--pink);color:#171717;font-size:12px;font-weight:720;margin-right:7px;vertical-align:-4px}
 .next .pill{flex:none;white-space:nowrap}.next .bt{gap:12px}.row b,.next b,.head h1{text-wrap:balance}.pd{container-type:inline-size;justify-self:stretch;padding-left:6px;padding-right:6px}.pd b{overflow-wrap:normal;hyphens:none;font-size:min(15px,calc(100cqw/var(--l)/.62))}.row.tr small{display:flex;align-items:center;margin-top:3px}.w1{vertical-align:0;flex:none}
 .view.in_{touch-action:none}.pd b{min-height:38px}
-/* every screen arrives like the long news page: liquid fills the screen, then the sheet flies in from far below and springs. The shadow covers the gap under a short sheet at the top of the spring */
-.sheet{transform:translateY(8400px);box-shadow:0 80px 0 var(--sheet)}
+/* the shadow covers the gap under a short sheet when it springs up */
+.sheet{box-shadow:0 80px 0 var(--sheet)}
+.sheet{padding-bottom:calc(120px + var(--bot) + var(--kb,0px))}.app.kb .sheet{min-height:calc(100% + 40px)}.app.kb .tabs,.app.kb .cta{visibility:hidden}
+#gf .fld{flex:1;min-width:0}#gf .mini{flex:none}
