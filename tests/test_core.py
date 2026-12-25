@@ -16,7 +16,7 @@ class W:
         s.d.x("insert into users(id,name,admin,dm) values(99,'Admin',1,1)")
         for i in range(1, players + 1):
             s.d.x("insert into users(id,name,dm) values(?,?,1)", i, f"P{i}")
-        s.g = s.c.create({"type": "practice", "title": "", "loc": 1, "start": START, "seats": seats, "fee": 500, "ask": 4, "auto": 1, "repeat": 0, **k}, 99)
+        s.g = s.c.create({"type": "practice", "title": "", "loc": 1, "start": START, "end": START + 7200, "seats": seats, "fee": 500, "ask": 4, "auto": 1, "repeat": 0, **k}, 99)
         s.d.x("delete from outbox")
 
     def join(s, *ids):
@@ -69,7 +69,9 @@ def test_full_confirmation_day():
     for x in ("P2: запись отменена", "P4 из резерва", "Не подтвердили: P3", "P5 из резерва не ответил", "Все подтвердили: 3 из 3"):
         assert x in a, x
     w.at(17); assert "Скоро игра" in w.msgs(6)[-1]
-    w.at(19); assert w.c.game(w.g)["status"] == "done"
+    w.at(20); assert w.c.game(w.g)["status"] == "open"
+    with pytest.raises(Err): w.c.join(w.g, 2)
+    w.at(21); assert w.c.game(w.g)["status"] == "done"
 
 
 def test_silent_player_keeps_place_until_someone_comes():
@@ -97,7 +99,7 @@ def test_manual_mode():
 
 def test_edit_and_cancel():
     w = W(); w.join(1, 2, 3, 4)
-    f = {"type": "practice", "title": "", "loc": 2, "start": START, "seats": 2, "fee": 0, "ask": 3, "auto": 1, "repeat": 0}
+    f = {"type": "practice", "title": "", "loc": 2, "start": START, "end": START + 7200, "seats": 2, "fee": 0, "ask": 3, "auto": 1, "repeat": 0}
     w.c.edit(w.g, f)
     assert w.main() == [1, 2] and w.res() == [3, 4] and "Kocić" in w.msgs(1)[-1]
     w.c.edit(w.g, {**f, "seats": 4}); assert w.main() == [1, 2, 3, 4]
@@ -108,7 +110,7 @@ def test_edit_and_cancel():
 def test_move_after_asked_asks_again():
     w = W(); w.join(1); w.at(15); w.conf(1)
     g = w.c.game(w.g)
-    w.c.edit(w.g, {**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto", "repeat")}, "start": START + 86400})
+    w.c.edit(w.g, {**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto", "repeat")}, "start": START + 86400, "end": START + 90000})
     assert w.c.mine(w.g, 1)["confirm"] == ""
     w.t = START + 86400 - 4 * 3600; w.c.tick()
     assert "Придёте" in w.msgs(1)[-1]
@@ -118,14 +120,14 @@ def test_weekly_and_guest_and_window_join():
     w = W(repeat=1); w.join(1); w.c.guest(w.g, "Гость")
     w.at(15); assert w.c.people(w.g, "main")[1]["confirm"] == "yes"
     w.join(2); assert w.c.mine(w.g, 2)["confirm"] == "yes"
-    w.at(19)
+    w.at(21)
     n = w.d.one("select * from games where status='open'")
-    assert n["start"] == START + 7 * 86400 and n["repeat"] == 1
+    assert n["start"] == START + 7 * 86400 and n["end"] == n["start"] + 7200 and n["repeat"] == 1
 
 
 def test_short_notice_game():
     w = W(); w.t = START - 5400
-    g = w.c.create({"type": "practice", "title": "", "loc": 1, "start": START, "seats": 2, "fee": 0, "ask": 4, "auto": 1, "repeat": 0}, 99)
+    g = w.c.create({"type": "practice", "title": "", "loc": 1, "start": START, "end": START + 7200, "seats": 2, "fee": 0, "ask": 4, "auto": 1, "repeat": 0}, 99)
     w.c.tick(); w.c.join(g, 1)
     assert w.c.mine(g, 1)["confirm"] == "yes"
 

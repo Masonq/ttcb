@@ -15,7 +15,7 @@ def make():
         return await api(m, **k)
     b.pic = pic
     b.user({"id": 1, "first_name": "Boss", "username": "Boss"}, 1)
-    g = c.create({"type": "practice", "title": "A<b>", "loc": 1, "start": time.time() + 90000, "seats": 1, "fee": 0, "ask": 4, "auto": 1, "repeat": 0}, 1)
+    g = c.create({"type": "practice", "title": "A<b>", "loc": 1, "start": time.time() + 90000, "end": time.time() + 97200, "seats": 1, "fee": 0, "ask": 4, "auto": 1, "repeat": 0}, 1)
     return d, c, b, calls, g
 
 
@@ -40,7 +40,7 @@ def test_buttons_and_post():
 
 def test_long_post_and_cards():
     d, c, b, calls, g = make()
-    c.edit(g, {**{k: c.game(g)[k] for k in ("type", "title", "loc", "start", "fee", "ask", "auto", "repeat")}, "seats": 40})
+    c.edit(g, {**{k: c.game(g)[k] for k in ("type", "title", "loc", "start", "end", "fee", "ask", "auto", "repeat")}, "seats": 40})
     for i in range(100, 175):
         b.user({"id": i, "first_name": "Александра", "last_name": f"Константинопольская {i}"}, 1); c.join(g, i)
     text, _, _ = b.post(c.game(g)); assert len(re.sub("<[^>]+>", "", text)) < 1024 and "и ещё" in text

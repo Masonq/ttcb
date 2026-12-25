@@ -54,6 +54,9 @@ class DB:
         for col in ("html", "card"):
             if col not in have:
                 self.c.execute(f"alter table outbox add column {col} text default ''")
+        if "end" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:
+            self.c.execute("alter table games add column \"end\" real")
+            self.c.execute("update games set \"end\"=start+case type when 'tournament' then 14400 else 7200 end")
         if "art" not in {r[1] for r in self.c.execute("pragma table_info(games)")}:
             self.c.execute("alter table games add column art text default ''")
         if not self.one("select 1 from locations"):

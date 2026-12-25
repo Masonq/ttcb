@@ -32,10 +32,11 @@ def test_flow(c):
     assert c.get("/api/boot").status_code == 401
     b = c.get("/api/boot", headers=ADM).json(); assert b["user"]["admin"] == 1 and len(b["locs"]) == 4
     assert len(c.get("/api/boot", headers=H(2)).json()["locs"]) == 3
-    g = {"type": "practice", "loc": 1, "start": time.time() + 86400, "seats": 2, "fee": 500, "ask": 4}
+    g = {"type": "practice", "loc": 1, "start": time.time() + 86400, "end": time.time() + 93600, "seats": 2, "fee": 500, "ask": 4}
     assert c.post("/api/admin/games", json=g, headers=H(2)).status_code == 403
     assert c.post("/api/admin/games", json=g | {"seats": 99}, headers=ADM).status_code == 422
     assert c.post("/api/admin/games", json=g | {"start": time.time() - 5}, headers=ADM).json()["error"] == "past"
+    assert c.post("/api/admin/games", json=g | {"end": g["start"] - 60}, headers=ADM).json()["error"] == "span"
     i = c.post("/api/admin/games", json=g, headers=ADM).json()["id"]
     for u in (2, 3, 4): r = c.post(f"/api/games/{i}/join", headers=H(u))
     r = r.json(); assert r["k"] == 2 and r["me"]["state"] == "reserve" and r["me"]["pos"] == 1

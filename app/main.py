@@ -106,7 +106,7 @@ def short(g, uid):
     pos = 0
     if e and e["state"] == "reserve":
         pos = [x["user"] for x in core.people(g["id"], "reserve")].index(uid) + 1
-    return {"id": g["id"], "type": g["type"], "title": g["title"], "start": g["start"], "seats": g["seats"], "fee": g["fee"], "ask": g["ask"], "auto": g["auto"],
+    return {"id": g["id"], "type": g["type"], "title": g["title"], "start": g["start"], "end": g["end"], "seats": g["seats"], "fee": g["fee"], "ask": g["ask"], "auto": g["auto"],
             "repeat": g["repeat"], "status": g["status"], "asked": g["asked"], "deadline": g["deadline"] or core.ask_at(g) + 3600,
             "loc": {"id": g["loc"], "name": g["loc_name"], "addr": g["loc_addr"], "map": g["loc_map"]},
             "k": d.val("select count(*) from entries where game=? and state='main'", g["id"]),
@@ -157,7 +157,7 @@ async def boot(u=Depends(me)):
     now, uid = core.now(), u["id"]
     past = d.all(GQ + "join entries e on e.game=g.id where e.user=? and e.state='main' and g.status='done' order by g.start desc limit 30", uid)
     return {"now": now, "bot": bot.name, "user": {k: u[k] for k in ("id", "name", "photo", "lang", "dm", "n_remind", "n_new", "admin")} | stats(uid) | {"owner": is_owner(u)},
-            "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.start>? order by g.start", now)],
+            "games": [short(g, uid) for g in d.all(GQ + "where g.status='open' and g.\"end\">? order by g.start", now)],
             "past": [short(g, uid) for g in past], "seeks": seeks(u),
             "locs": [dict(x) for x in d.all("select id,name,address addr,map,active from locations order by sort,id") if x["active"] or u["admin"]],
             "news": news.list(u["lang"]),
@@ -261,6 +261,7 @@ class Game(BaseModel):
     title: str = Field("", max_length=40)
     loc: int
     start: float
+    end: float
     seats: int = Field(ge=2, le=40)
     fee: int = Field(ge=0, le=20000)
     ask: int = Field(ge=2, le=12)

@@ -8,6 +8,7 @@ all:['Все','All','Svi'],practice:['Практика','Practice','Praksa'],tou
 today:['Сегодня','Today','Danas'],tomorrow:['Завтра','Tomorrow','Sutra'],free0:['Бесплатно','Free','Besplatno'],
 youin:['Вы идёте','You’re in','Igrate'],yourres:['Резерв: {n}','Reserve: {n}','Rezerva: {n}'],coming:['Придёте?','Coming?','Dolazite?'],
 hasres:['Есть резерв','Reserve open','Ima rezerve'],full:['Мест нет,<br>есть резерв','Full,<br>reserve open','Popunjeno,<br>ima rezerve'],
+live:['Идёт сейчас','On now','Upravo traje'],till:['до {t}','until {t}','do {t}'],e_span:['Проверьте время окончания','Check the end time','Proverite vreme završetka'],
 nogames:['Здесь пока нет игр. Когда админ добавит игру, бот пришлёт сообщение.','No games here yet. The bot will message you when one is added.','Ovde još nema termina. Bot će vam javiti kada se doda novi.'],
 pick:['Выбрать игру','Find a game','Izaberi termin'],ahead:['Впереди: {n}','Upcoming: {n}','Predstoji: {n}'],nothing:['Пока ничего не выбрано','Nothing planned yet','Još ništa nije izabrano'],
 played:['Уже сыграли','Played','Odigrano'],

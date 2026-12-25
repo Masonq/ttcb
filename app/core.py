@@ -61,7 +61,7 @@ class Core:
         html = t(lang, key, **{n: f"<b>{escape(str(v))}</b>" if n in ("g", "old", "who") else escape(str(v)) for n, v in a.items()})
         card = ""
         if key in LOOK and "g" in k:
-            card = {"key": key, **{x: k["g"].g[x] for x in ("type", "title", "start", "loc_name")}}
+            card = {"key": key, **{x: k["g"].g[x] for x in ("type", "title", "start", "end", "loc_name")}}
         elif key in ("seek", "seek0"):
             card = {"key": "seek", "who": k["who"]}
         card = card and json.dumps(card, ensure_ascii=False)
@@ -229,12 +229,18 @@ class Core:
             self._enter(g, e, pos)
             self._shift(g, before)
 
+    @staticmethod
+    def _span(f):
+        if not 600 <= f["end"] - f["start"] <= 12 * H:
+            raise Err("span")
+
     def create(self, f, by):
         with self.d.tx():
             if f["start"] < self.now() + 600:
                 raise Err("past")
-            gid = self.d.x("insert into games(type,title,loc,start,seats,fee,ask,auto,repeat,created,by) values(?,?,?,?,?,?,?,?,?,?,?)",
-                           f["type"], f["title"], f["loc"], f["start"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], self.now(), by).lastrowid
+            self._span(f)
+            gid = self.d.x("insert into games(type,title,loc,start,\"end\",seats,fee,ask,auto,repeat,created,by) values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                           f["type"], f["title"], f["loc"], f["start"], f["end"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], self.now(), by).lastrowid
             g = self.game(gid)
             for u in self.d.all("select id from users where n_new=1 and dm=1 and id>0 and id!=?", by):
                 self.say(u["id"], "new", [[["b_join", f"j:{gid}"], ["b_open", f"open:{gid}"]]], g=self._g(g), n=g["seats"])
@@ -247,10 +253,11 @@ class Core:
                 raise Err("closed")
             if f["start"] < self.now() + 600:
                 raise Err("past")
-            self.d.x("update games set type=?,title=?,loc=?,start=?,seats=?,fee=?,ask=?,auto=?,repeat=?,dirty=1 where id=?",
-                     f["type"], f["title"], f["loc"], f["start"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], gid)
+            self._span(f)
+            self.d.x("update games set type=?,title=?,loc=?,start=?,\"end\"=?,seats=?,fee=?,ask=?,auto=?,repeat=?,dirty=1 where id=?",
+                     f["type"], f["title"], f["loc"], f["start"], f["end"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], gid)
             g = self.game(gid)
-            if g["start"] != old["start"] or g["loc"] != old["loc"]:
+            if (g["start"], g["end"], g["loc"]) != (old["start"], old["end"], old["loc"]):
                 for e in self.people(gid, "main") + self.people(gid, "reserve"):
                     self.say(e["user"], "moved", self._open(g), old=self._g(old), g=self._g(g))
             if g["start"] != old["start"] or (g["ask"] != old["ask"] and not old["asked"]):
@@ -292,6 +299,8 @@ class Core:
     def _tick(self, g, now):
         gid = g["id"]
         if now >= g["start"]:
+            if now < g["end"]:
+                return      # being played right now
             if g["repeat"]:
                 self._again(g)
             self.d.x("update games set status='done',repeat=0,dirty=1 where id=?", gid)
@@ -360,4 +369,4 @@ class Core:
         d = loc(g["start"])
         nx = (d.replace(tzinfo=None) + timedelta(days=7)).replace(tzinfo=d.tzinfo).timestamp()
         if nx > self.now() + 600:
-            self.create({**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto")}, "repeat": 1, "start": nx}, g["by"] or 0)
+            self.create({**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto")}, "repeat": 1, "start": nx, "end": nx + g["end"] - g["start"]}, g["by"] or 0)

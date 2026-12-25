@@ -93,6 +93,11 @@ def hm(ts):
     return loc(ts).strftime("%H:%M")
 
 
+def span(g):
+    e = g.get("end")
+    return hm(g["start"]) + (f"–{hm(e)}" if e else "")
+
+
 def day(lang, ts):
     lang = lang if lang in LANGS else "ru"
     d = loc(ts)
@@ -110,4 +115,4 @@ def kind(lang, g):
 
 
 def line(lang, g):
-    return f"{kind(lang, g)}, {day(lang, g['start'])}, {hm(g['start'])}, {g['loc_name']}"
+    return f"{kind(lang, g)}, {day(lang, g['start'])}, {span(g)}, {g['loc_name']}"

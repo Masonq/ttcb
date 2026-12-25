@@ -10,7 +10,7 @@ from .texts import LANGS, day, hm, kind
 
 ART = Path(__file__).parent / "art"
 INK, WHITE, PINK = "#171717", "#ffffff", "#F64A96"
-VER = "2"
+VER = "3"
 
 # message key -> background ("game": by type of the game), label ru / en / sr
 LOOK = {
@@ -84,7 +84,7 @@ def game_card(key, lang, g):
     if bg == "game":
         bg = "indigo" if g["type"] == "tournament" else "pink"
     lang = lang if lang in LANGS else "ru"
-    a = (bg, lab[LANGS.index(lang)], hm(g["start"]), (kind(lang, g), day(lang, g["start"]), g["loc_name"]))
+    a = (bg, lab[LANGS.index(lang)], hm(g["start"]), (kind(lang, g), day(lang, g["start"]) + (f", {('до', 'until', 'do')[LANGS.index(lang)]} {hm(g['end'])}" if g.get("end") else ""), g["loc_name"]))
     return hashlib.sha256(repr((VER, a)).encode()).hexdigest()[:24], lambda: paint(a[0], a[1], a[2], list(a[3]))
 
 

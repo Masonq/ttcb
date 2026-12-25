@@ -11,7 +11,7 @@ STYLE = {"y": "success", "j": "success", "n": "danger", "open": "primary"}
 
 from . import cards
 from .core import Err
-from .texts import KIND, T, day, hm, line, t
+from .texts import KIND, T, day, line, span, t
 
 log = logging.getLogger("ttcb.bot")
 
@@ -252,7 +252,7 @@ class Bot:
     def post(self, g):
         main, res = self.c.people(g["id"], "main"), self.c.people(g["id"], "reserve")
         off = g["status"] == "cancelled"
-        head = f"<b>{escape(g['title'] or KIND[g['type']][0])}</b>\n{day('ru', g['start'])}, {hm(g['start'])}\n<a href=\"{escape(g['loc_map'], True)}\">{escape(g['loc_name'])}</a>, {escape(g['loc_addr'])}\n"
+        head = f"<b>{escape(g['title'] or KIND[g['type']][0])}</b>\n{day('ru', g['start'])}, {span(g)}\n<a href=\"{escape(g['loc_map'], True)}\">{escape(g['loc_name'])}</a>, {escape(g['loc_addr'])}\n"
         head += f"{g['fee']} RSD наличными на месте" if g["fee"] else "Бесплатно"
         if off:
             return "<b>Игра отменена</b>", {"inline_keyboard": []}, cards.game_card("off", "ru", g)

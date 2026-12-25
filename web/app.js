@@ -10,7 +10,7 @@ async function api(path,method='GET',body){
  let r;try{r=await fetch('/api/'+path,{method,headers:{'X-Init':tg?.initData||'','X-Dev':self.DEVUSER||'',...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)})}catch{throw{error:'net'}}
  if(r.status==401)throw{error:'auth'};const j=await r.json().catch(()=>({error:'net'}));if(!r.ok)throw{error:j.error||'net'};return j}
 const oops=e=>{if(e?.error=='auth')return stub();if(!e?.error)console.error(e);const k='e_'+(e?.error||'net');say(t(TX[k]?k:'e_net'));tap('rigid');if(e?.error=='not_found')load()};
-const norm=g=>({...g,t:+(g.type=='tournament'),name:g.title||t(g.type),n:g.seats,p:g.fee,live:g.asked,open:g.status=='open'&&g.start>Date.now()/1000});
+const norm=g=>({...g,t:+(g.type=='tournament'),name:g.title||t(g.type),n:g.seats,p:g.fee,live:g.asked,open:g.status=='open'&&g.start>Date.now()/1000,on:g.status=='open'&&g.start<=Date.now()/1000&&g.end>Date.now()/1000});
 const full=g=>{const x=norm(g);S.games=S.games.map(o=>o.id==x.id?{...o,...x,list:undefined,res:undefined}:o);return x};
 async function load(quiet){const j=await api('boot');const a=JSON.stringify({...j,now:0});if(quiet&&S&&S.raw==a)return;j.raw=a;const w=j.user.lang!=lang;lang=j.user.lang;j.games=j.games.map(norm);j.past=j.past.map(norm);S=j;if(w)words();render()}
 
@@ -19,7 +19,7 @@ const low=s=>lang=='en'&&s!=t('today')&&s!=t('tomorrow')?s:s.toLowerCase();
 const who=p=>p.me?t('you'):p.name.split(' ')[0],ava=p=>esc((p.name||'?').trim()[0]?.toUpperCase())+(p.photo?`<img class="av" alt="" src="${esc(p.photo)}">`:'');
 document.addEventListener('error',e=>{if(e.target.matches?.('img.av'))e.target.remove()},true);
 const when=ts=>dshort(ts)+', '+hm(ts),fee=n=>n?n+' RSD':t('free0'),dayOf=g=>rel(g.start)||cap(wd(g.start,'long'));
-const link=g=>`https://t.me/${S.bot}?start=g${g.id}`,line=g=>`${g.name}, ${low(rel(g.start)||wd(g.start,'long'))} ${dlong(g.start)}, ${hm(g.start)}, ${g.loc.name}`;
+const link=g=>`https://t.me/${S.bot}?start=g${g.id}`,line=g=>`${g.name}, ${low(rel(g.start)||wd(g.start,'long'))} ${dlong(g.start)}, ${span(g)}, ${g.loc.name}`;
 const go2=u=>{if(TG&&u.startsWith('https://t.me/'))tg.openTelegramLink(u);else if(TG)tg.openLink(u);else self.open(u,'_blank','noopener')};
 function say(s){const x=$('#toast');x.textContent=s;x.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>x.classList.remove('on'),3600)}
 /* destructive buttons need a second tap within three seconds */
@@ -30,7 +30,7 @@ function words(){document.documentElement.lang=lang=='sr'?'sr-Latn':lang;$$('[da
  $('#bb').ariaLabel=t('bot');$$('.back').forEach(b=>b.ariaLabel=t('back'));$$('#tabs button').forEach((b,i)=>b.ariaLabel=t(TABS[i]=='me'?'plays':TABS[i]))}
 
 /* the top row melts away before it reaches the clock */
-function fade(v){const s=v.scrollTop,H=cv.clientHeight;
+function fade(v){const s=v.scrollTop,H=HH;
  /* pulled down: the liquid stretches to the top edge; pulled up: the space below keeps the sheet's colour */
  cv.style.transform=s<0?`translateY(${s}px) scale(${1-s/H})`:'';app.classList.toggle('dn',s>0);
  const h=v.querySelector('.head').firstElementChild,o=Math.max(0,1-v.scrollTop/46);h.style.opacity=o;h.style.pointerEvents=o<.4?'none':''}
@@ -48,15 +48,16 @@ async function openGame(id,e,back){const s=S.games.find(g=>g.id==id)||S.past.fin
  try{const g=norm(await api('games/'+id));if(cur&&cur.id!=id&&view=='game')return;cur=g;if(view=='game'){render();scene('game')}else goTo('game',e,back)}catch(x){oops(x);if(view=='game'&&!cur?.list)goBack()}}
 
 /* ---------- screens */
-const row=g=>{const f=free(g);return`<button class="row" data-g="${g.id}"><span class="day"><strong>${dnum(g.start)}</strong>${wd(g.start)}</span><span><b>${esc(g.name)}</b><small>${hm(g.start)}, ${esc(g.loc.name)}<br>${fee(g.p)}</small></span><span class="left">${!g.open?'':tag(g)||(f&&!g.r?`<strong>${f}</strong>${plu('spots',f)}`:t('full'))}</span></button>`};
-const hero=g=>{const f=free(g);return`<button class="next ${g.t?'t':''}" data-g="${g.id}"><span class="bt"><b style="font-size:20px">${esc(g.name)}</b><span class="pill">${tag(g)||(f&&!g.r?f+' '+plu('spots',f):t('hasres'))}</span></span><span class="big">${hm(g.start)}</span><span class="bt"><span>${dayOf(g)}, ${esc(g.loc.name)}</span><span>${fee(g.p)}</span></span></button>`};
+const span=g=>hm(g.start)+'–'+hm(g.end);
+const row=g=>{const f=free(g);return`<button class="row" data-g="${g.id}"><span class="day"><strong>${dnum(g.start)}</strong>${wd(g.start)}</span><span><b>${esc(g.name)}</b><small>${span(g)}<br>${esc(g.loc.name)}, ${g.p?fee(g.p):low(fee(0))}</small></span><span class="left">${g.on?t('live'):!g.open?'':tag(g)||(f&&!g.r?`<strong>${f}</strong>${plu('spots',f)}`:t('full'))}</span></button>`};
+const hero=g=>{const f=free(g);return`<button class="next ${g.t?'t':''}" data-g="${g.id}"><span class="bt"><b style="font-size:20px">${esc(g.name)}</b><span class="pill">${g.on?t('live'):tag(g)||(f&&!g.r?f+' '+plu('spots',f):t('hasres'))}</span></span><span class="big">${hm(g.start)}<i>${t('till',{t:hm(g.end)})}</i></span><span class="bt"><span>${dayOf(g)}, ${esc(g.loc.name)}</span><span>${fee(g.p)}</span></span></button>`};
 const empty=s=>`<p class="mut" style="padding:30px 12px;text-align:center;font-size:16px">${s}</p>`;
 function render(){if(!S)return;
  $('#bn').textContent=S.unread||'';
  if(view=='games'){const L=S.locs.filter(l=>l.active),sl=$('#locs').scrollLeft;$('#locs').innerHTML=chip(0,t('all'),!loc)+L.map(l=>chip(l.id,esc(l.name),loc==l.id)).join('');$('#locs').scrollLeft=sl;
-  const l=S.games.filter(g=>g.open&&(!loc||g.loc.id==loc));const ns=$('.nw')?.scrollLeft||0;$('#list').innerHTML=(l.length?hero(l[0]):empty(t('nogames')))+strip()+l.slice(1).map(row).join('');if(ns)$('.nw').scrollLeft=ns}
+  const l=S.games.filter(g=>(g.open||g.on)&&(!loc||g.loc.id==loc));const ns=$('.nw')?.scrollLeft||0;$('#list').innerHTML=(l.length?hero(l[0]):empty(t('nogames')))+strip()+l.slice(1).map(row).join('');if(ns)$('.nw').scrollLeft=ns}
  if(view=='pals')$('#pals').innerHTML=`<button class="next" data-n="seek" style="margin-bottom:0"><span class="bt"><span><b style="font-size:24px;display:block;line-height:1.2">${t('mkseek')}</b><span style="display:block;margin-top:6px">${t('mkseeks')}</span></span><span class="plus">${ic('plus')}</span></span></button><h2>${t('others')}</h2>`+(S.seeks.map(p=>`<div class="post"><div class="bt"><div class="who" style="--c:${C[p.hue]}"><i>${ava(p)}</i><div><b>${esc(p.name)}</b><br><span class="mut">${p.level?t('l'+p.level):dshort(p.created)}</span></div></div></div><div class="wrap tags">${tags(p)}</div>${p.text?`<p>${esc(p.text)}</p>`:'<p></p>'}${p.mine?`<div class="bt"><span class="mut">${t('repl',{n:p.n})}</span><button class="mini" style="background:var(--sheet)" id="ds" data-x="${p.id}">${t('del')}</button></div>`:p.said?p.username?`<button class="play ok" data-w="${esc(p.username)}">${t('write')}</button>`:`<div class="play ok wa">${t('told')}</div>`:`<button class="play" data-p="${p.id}">${t('play')}</button>`}</div>`).join('')||empty(t('noseek')));
- if(view=='mine'){const m=S.games.filter(g=>g.me&&g.open);$('#mc').textContent=m.length?t('ahead',{n:m.length}):t('nothing');
+ if(view=='mine'){const m=S.games.filter(g=>g.me&&(g.open||g.on));$('#mc').textContent=m.length?t('ahead',{n:m.length}):t('nothing');
   $('#mine').innerHTML=(m.map(row).join('')||`<button class="next" data-v="games"><span class="bt"><b style="font-size:20px">${t('pick')}</b>${ic('chevron-right')}</span></button>`)+(S.past.length?`<h2>${t('played')}</h2>`+S.past.map(row).join(''):'')}
  if(view=='me'){const u=S.user;$('#un').textContent=u.name;$('#un').classList.toggle('long',u.name.length>11);const af=$('#v-me .logo');if(u.photo&&af.dataset.p!=u.photo){af.dataset.p=u.photo;const i=new Image;i.onload=()=>af.src=u.photo;i.src=u.photo}
   $('#me').innerHTML=`<div class="nums"><div><strong>${u.games}</strong>${plu('games',u.games)}</div><div><strong>${u.weeks}</strong>${plu('weeks',u.weeks)}</div></div><h2>${t('notif')}</h2>${sw('n_remind','bell',t('n1'),u.n_remind)+sw('n_new','calendar-event',t('n2'),u.n_new)}`+
@@ -64,7 +65,7 @@ function render(){if(!S)return;
  if(view=='admin')adminHome();if(view=='staff')staffList();if(view=='game'&&cur)game();if(view=='new')form();if(view=='seek')seekForm();if(view=='news')newsList();if(view=='bot')box();if(view=='people')ppl();if(view=='locs')locs();
  if(view!='game')$('#cta').classList.remove('duo');watch()}
 function game(){const g=cur,m=g.me,main=m?.state=='main',ask=main&&m.confirm=='wait',dl=hm(g.deadline);
- $('#gt').textContent=hm(g.start);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
+ $('#gt').textContent=span(g);$('#gs').textContent=`${g.name}, ${low(dayOf(g))} ${dlong(g.start)}`;$('#v-game').style.setProperty('--hc',g.t?'#fff':'#171717');
  const top=!g.open?'':ask?`<div class="ask"><b>${t('askh',{d:low(rel(g.start)||wd(g.start)),t:hm(g.start)})}</b>${m.late?t('askl'):t('asks',{t:hm(m.offer||g.deadline)})}</div>`:main&&g.live?`<div class="ask ok"><b>${t('okh')}</b>${t('oks')}</div>`:'';
  const info=g.open&&!main||g.open&&!g.live?`<div class="info">${ic('bell')}<div><b>${g.live?t('cfon'):t('cfat',{t:hm(g.start-g.ask*3600)})}</b><span class="mut">${t(g.live?'cfonsub':'cfsub',{t:dl})}</span></div></div>`:'';
  let h=top+`<div class="acts"><button data-u="${esc(g.loc.map)}"><i>${ic('route')}</i>${t('route')}</button><button data-a="inv"><i>${ic('user-plus')}</i>${t('invite')}</button><button data-a="cal"><i>${ic('calendar-event')}</i>${t('cal')}</button></div><div class="info">${ic('map-pin')}<div><b>${esc(g.loc.name)}</b><span class="mut">${esc(g.loc.addr)}</span></div></div><div class="info">${ic('cash')}<div><b>${fee(g.p)}</b><span class="mut">${t(g.p?'cash':'freein')}</span></div></div>${info}`;
@@ -79,7 +80,7 @@ function rowA(p,i,g){const st=!g.live?'':p.late?'late':p.confirm=='yes'?'yes':p.
  return`<button class="p ${p.me?'me':''} ${p.confirm=='yes'&&g.live?'yes':''} ${o?'open':''}" style="--c:${C[p.hue]}" data-e="${p.id}" aria-expanded="${o}"><em>${i+1}</em><i>${ava(p)}</i><div><b>${esc(p.name)}</b><span class="mut">${when(p.ts)}${st?`<br><span class="${st=='yes'?'':'st w'}">${t('st_'+st)}</span>`:''}${!p.guest&&!p.dm?'<br>бот не открыт, сообщения не дойдут':''}</span></div><span class="st">${repl==p.id?'меняем':g.p?p.paid?t('paid'):t('unpaid'):''}</span></button>`+
  (o?`<div class="pa">${g.open?`<button class="mini ${repl==p.id?'go':''}" data-d="repl" data-id="${p.id}">Заменить</button>`:''}${g.open&&g.live&&p.confirm!='yes'?`<button class="mini" data-d="confirm" data-id="${p.id}">Придёт</button>`:''}${g.p?`<button class="mini ${p.paid?'go':''}" data-d="paid" data-id="${p.id}">Оплачено</button>`:''}${!g.open?`<button class="mini ${p.came===0?'go':''}" data-d="came" data-id="${p.id}">Не пришёл</button>`:''}${p.username?`<button class="mini" data-w="${esc(p.username)}">Написать</button>`:''}${g.open?`<button class="mini" id="rm" data-x="${p.id}">Убрать</button>`:''}</div>`:'')}
 function cta(){const g=cur,m=g.me,b=$('#go'),duo=!!(g.open&&m?.state=='main'&&m.confirm=='wait');$('#cta').classList.toggle('duo',duo);b.disabled=!g.open;$('#no').textContent=t('no');
- const f=free(g)&&!g.r;b.className=!g.open||duo?'':m?'in':f?'':'wait';b.textContent=!g.open?t('closed'):duo?t('yes'):m?m.state=='main'?t('cancel'):t('exit',{n:m.pos}):f?t('join'):t('joinres')}
+ const f=free(g)&&!g.r;b.className=!g.open||duo?'':m?'in':f?'':'wait';b.textContent=g.on?t('live'):!g.open?t('closed'):duo?t('yes'):m?m.state=='main'?t('cancel'):t('exit',{n:m.pos}):f?t('join'):t('joinres')}
 
 /* ---------- partner request */
 const tags=p=>[...p.days.map(d=>{const s=zoned(d,'12:00');return rel(s)||cap(wd(s))+' '+dnum(s)}),...(p.days.length?[]:[p.when?esc(p.when):t('anyday')]),...[...p.parts].map(x=>t('p'+x)),...(p.loc?[esc(p.loc)]:[])].map(x=>`<span class="tg_">${x}</span>`).join('');
@@ -102,7 +103,7 @@ const strip=()=>S.news.length?`<div class="h" style="margin-top:22px"><h2>${t('n
 function newsList(){$('#nwl').innerHTML=S.news.map(n=>{const long=plain(n.text).length>260,o=openN.has(n.id)||!long;return`<article class="post art" id="n${n.id}">${n.video?`<div class="ph">${clip(n)}</div>`:n.photos.length?album(n.photos):''}<div class="tx ${o?'':'cut'}">${body(n.text)}</div><div class="bt"><span class="mut">${when(n.ts)}</span>${o?`<button class="mini" data-u="${esc(n.url)}">${t('inch')}</button>`:`<button class="mini go" data-nm="${n.id}">${t('more')}</button>`}</div></article>`}).join('')}
 
 /* ---------- admin home and staff */
-function adminHome(){const g=S.games.filter(g=>g.open),nav=(n,i,a,b)=>`<button class="set" data-n="${n}">${ic(i)}<span>${a}<br><small class="mut" style="font-weight:450">${b}</small></span>${ic('chevron-right')}</button>`;
+function adminHome(){const g=S.games.filter(g=>g.open||g.on),nav=(n,i,a,b)=>`<button class="set" data-n="${n}">${ic(i)}<span>${a}<br><small class="mut" style="font-weight:450">${b}</small></span>${ic('chevron-right')}</button>`;
  $('#ad').innerHTML=`<button class="next" data-n="new" style="margin:4px 0 14px"><span class="bt"><b style="font-size:24px">Создать игру</b><span class="plus">${ic('plus')}</span></span></button>`+nav('staff','user-plus','Админы',S.user.owner?'Добавить или снять':'Кто управляет клубом')+nav('people','users','Игроки','Посещения, неявки, контакты')+nav('locs','map-pin','Локации','Адреса, показать или скрыть')+
  `<div class="hint">${S.chat?'Чат клуба подключён: новые игры публикуются там сами. Чтобы сменить чат, напишите <b>/here</b> в другом.':`Чат клуба пока не подключён. Добавьте туда бота${S.bot?' @'+esc(S.bot):''} и напишите в чате <b>/here</b>, тогда игры будут появляться там сами.`}</div>`+(g.length?`<h2>Ближайшие игры</h2>`+g.map(row).join(''):'')}
 function staffList(){const o=S.user.owner,L=staff;$('#sa').hidden=!o;$('#sc').textContent=L?`Всего: ${L.admins.length}`:'';
@@ -113,16 +114,34 @@ const eye=new IntersectionObserver(l=>l.forEach(x=>{const v=x.target;x.isInterse
 
 /* ---------- organiser screens */
 const dl_=()=>[...Array(28)].map((_,i)=>key(Date.now()/1000+i*86400));
-function blank(){const l=S.locs.find(l=>l.active)||S.locs[0];F={id:0,t:0,title:'',loc:l?.id,day:dl_()[0],h:'19:00',n:16,p:500,ask:4,auto:1,repeat:0};if(zoned(F.day,F.h)<Date.now()/1000+3600)F.day=dl_()[1]}
+function blank(){const l=S.locs.find(l=>l.active)||S.locs[0];F={id:0,t:0,title:'',loc:l?.id,day:dl_()[0],h:'19:00',e:'21:00',n:16,p:500,ask:4,auto:1,repeat:0};if(zoned(F.day,F.h)<Date.now()/1000+3600)F.day=dl_()[1]}
 function form(){$('#nh').textContent=F.id?'Изменить':'Новая игра';$('#ns').textContent=F.id?'Игроки узнают о новом времени и месте':S.chat?'Бот опубликует её в чате':'Бот напишет игрокам';
  $('#ty').classList.toggle('b',!!F.t);$$('#ty button').forEach((b,i)=>b.setAttribute('aria-pressed',i==F.t));if($('#ti')!=document.activeElement)$('#ti').value=F.title;
  $('#nl').innerHTML=S.locs.filter(l=>l.active||l.id==F.loc).map(l=>chip(l.id,esc(l.name),F.loc==l.id)).join('');
  const x=$('#nd').scrollLeft,D=dl_();if(!D.includes(F.day))D.unshift(F.day);$('#nd').innerHTML=D.map(d=>{const s=zoned(d,'12:00');return chip(d,wd(s,'short','ru')+' '+dnum(s),F.day==d)}).join('');$('#nd').scrollLeft=x;
- const H=['12:00','18:00','19:00','20:00'];$('#nt').innerHTML=H.map(h=>chip(h,h,F.h==h)).join('')+`<input type="time" class="chip" id="nti" aria-label="Другое время" value="${F.h}" aria-pressed="${!H.includes(F.h)}">`;
+ times();
  $('#na').innerHTML=[3,4].map(k=>chip(k,`За ${k} часа`,F.ask==k)).join('');$('#nr').innerHTML=chip(1,'Автоматически',F.auto)+chip(0,'Выбираю сам',!F.auto);
  $('#rt').textContent=F.auto?'Место сразу получает первый по времени записи. На ответ у него 20 минут, потом бот спросит следующего.':'Бот напишет вам, кто выбыл и кто первый в резерве. Кого поставить, решаете вы.';
  $('#rp').setAttribute('aria-checked',!!F.repeat);$('#v-new').classList.toggle('tr',!!F.t);SL.forEach(x=>x.sync());const b=$('#go');b.className='';b.disabled=false;b.textContent=F.id?'Сохранить':'Опубликовать'}
-async function save(e){const b={type:F.t?'tournament':'practice',title:$('#ti').value,loc:+F.loc,start:zoned(F.day,F.h),seats:F.n,fee:F.p,ask:F.ask,auto:!!F.auto,repeat:!!F.repeat};busy=true;
+/* ---------- time wheels, like the alarm on an iPhone */
+let side='h',WH,WM;
+const mins=s=>+s.slice(0,2)*60+ +s.slice(3),p2=n=>String(n).padStart(2,'0'),str=m=>{m=(m+1440)%1440;return p2(m/60|0)+':'+p2(m%60)},dur=()=>(mins(F.e)-mins(F.h)+1440)%1440;
+const endOf=()=>{const a=zoned(F.day,F.h),b=zoned(F.day,F.e);return b>a?b:zoned(key(zoned(F.day,'12:00')+86400),F.e)};
+function times(){$('#tmh').textContent=F.h;$('#tme').textContent=F.e;$$('#tb button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t==side));const d=dur(),h=d/60|0,m=d%60;$('#tmd').textContent=d?[h&&h+' ч',m&&m+' мин'].filter(Boolean).join(' '):'0 мин'}
+function turn(part,v){let m=mins(F[side]);m=part=='h'?v*60+m%60:(m/60|0)*60+v;if(side=='h'){const d=dur();F.h=str(m);F.e=str(m+d)}else F.e=str(m);times()}
+function wheel(el,part,n,step){const R=44,REP=part=='h'?15:31,N=n*REP,mid=n*(REP>>1);let last=-1,auto=0,want=0,end,q;
+ el.innerHTML='<div class="ws"></div>'+[...Array(N)].map((_,i)=>`<span>${p2(i%n*step)}</span>`).join('')+'<div class="ws"></div>';const it=[...el.querySelectorAll('span')];let lit=[];
+ const paint=()=>{const y=el.scrollTop/R,i=Math.round(y),now=[];for(let k=Math.max(0,i-4);k<=Math.min(N-1,i+4);k++){const d=k-y,a=d*21,s=it[k];if(Math.abs(a)>88){s.style.opacity=0;now.push(s);continue}const z=Math.cos(a*Math.PI/180);s.style.transform=`translateY(${(Math.sin(a*Math.PI/180)*120-d*R).toFixed(1)}px) perspective(700px) rotateX(${(-a).toFixed(1)}deg) scale(${(.86+.14*z).toFixed(3)})`;s.style.opacity=(k==i?1:.16+.4*z*z).toFixed(2);now.push(s)}
+  for(const s of lit)if(!now.includes(s))s.style.opacity=0;lit=now;
+  if(i!=last){const first=last<0;last=i;if(!auto&&!first){tap();turn(part,i%n*step)}el.setAttribute('aria-valuenow',i%n*step)}};
+ el.addEventListener('scroll',()=>{if(!q)q=requestAnimationFrame(()=>{q=0;paint()});clearTimeout(end);end=setTimeout(()=>{const was=auto;auto=0;const i=Math.round(el.scrollTop/R),j=mid+(was?want:i%n);if(Math.abs(i-mid)>n*2||was&&i%n!=want){auto=1;last=j;el.scrollTop=j*R;setTimeout(()=>auto=0,60)}else if(Math.abs(el.scrollTop-i*R)>.6)el.scrollTop=i*R;paint()},150)},{passive:true});
+ for(const e of['touchstart','pointerdown','wheel'])el.addEventListener(e,()=>{auto=0},{passive:true});
+ el.addEventListener('keydown',e=>{const k={ArrowDown:1,ArrowUp:-1}[e.key];if(k){e.preventDefault();el.scrollTo({top:(Math.round(el.scrollTop/R)+k)*R,behavior:calm?'auto':'smooth'})}});
+ el.addEventListener('click',e=>{const i=it.indexOf(e.target);if(i>=0)el.scrollTo({top:i*R,behavior:calm?'auto':'smooth'})});
+ return{to(v,now){const i=Math.round(el.scrollTop/R),t=Math.round(v/step)%n;let j=i-i%n+t;if(j-i>n/2)j-=n;if(i-j>n/2)j+=n;if(now||j<n||j>N-n)j=mid+t;want=t;if(j==i&&!now)return;auto=1;if(now){last=j;el.scrollTop=j*R;paint();setTimeout(()=>auto=0,120)}else el.scrollTo({top:j*R,behavior:calm?'auto':'smooth'})}}}
+function spin(now){WH||=wheel($('#wh'),'h',24,1);WM||=wheel($('#wm'),'m',12,5);const m=mins(F[side]);WH.to(m/60|0,now);WM.to(m%60,now)}
+
+async function save(e){if(!dur())return say('Конец должен быть позже начала');const b={type:F.t?'tournament':'practice',title:$('#ti').value,loc:+F.loc,start:zoned(F.day,F.h),end:endOf(),seats:F.n,fee:F.p,ask:F.ask,auto:!!F.auto,repeat:!!F.repeat};busy=true;
  try{if(F.id){cur=norm(await api('admin/games/'+F.id,'PUT',b));await load();tap('success');goBack(e);say('Сохранено')}else{const{id}=await api('admin/games','POST',b);await load();loc=0;tap('success');goTo('games',e);say(S.chat?'Игра создана, бот публикует её в чате':'Игра создана');const c=$(`[data-g="${id}"]`);if(c){c.classList.add('new');setTimeout(()=>c.scrollIntoView({block:'center',behavior:calm?'auto':'smooth'}),500)}}}catch(x){oops(x)}busy=false}
 function box(){$('#bl').innerHTML=!inbox?'<div class="sk"></div><div class="sk"></div>':inbox.map(m=>`<div class="msg"><div class="bt"><b>${m.admin?t('toadm'):'TTCB'}</b><span class="mut">${rel(m.created)==t('today')?hm(m.created):when(m.created)}</span></div><p>${esc(m.text)}</p>${m.live?`<div class="ab"><button class="mini" id="bn0" data-x="${m.live}" data-no>${t('no')}</button><button class="mini pk" data-yes="${m.live}">${t('yes')}</button></div>`:''}</div>`).join('')||empty(t('nomsg'))}
 async function openBox(e){inbox=null;S.unread=0;S.raw='';goTo('bot',e);try{inbox=await api('inbox');render()}catch(x){oops(x)}}
@@ -148,6 +167,19 @@ async function entry(id,b){busy=true;try{const old=cur,g=full(await api('admin/e
 async function refresh(){try{if(view=='game'&&cur){const g=norm(await api('games/'+cur.id));if(view=='game'&&cur.id==g.id&&!busy&&JSON.stringify(g)!=JSON.stringify(cur)){const k=cur.k;cur=full(g);cur.list=g.list;cur.res=g.res;render();if(k!=g.k)scene('game')}}else await load(true)}catch(x){if(x?.error=='auth')stub()}}
 function stub(){if($('.stub'))return;const b=S?.bot||document.body.dataset.bot;const d=document.createElement('div');d.className='stub';d.innerHTML=`<img alt="" src="/s/logo.png?v=${V}"><p>${t('outside')}</p>${b?`<a class="mini pk wa" href="https://t.me/${esc(b)}">${t('openbot')}</a>`:''}`;app.append(d)}
 
+/* ---------- only deliberate touches open things: not the tap that stops a scroll, not a slip near the menu */
+let moved=0,down=null,tapAt=0,tapXY=[0,0];
+app.addEventListener('scroll',e=>{if(!e.target.closest?.('.wc'))moved=performance.now()},{capture:true,passive:true});
+app.addEventListener('touchstart',e=>{const p=e.touches[0],n=performance.now();down={x:p.clientX,y:p.clientY,t:n,far:e.touches.length>1,rolling:n-moved<130};
+ /* the second tap in the same place would call the text magnifier */
+ if(n-tapAt<350&&Math.hypot(p.clientX-tapXY[0],p.clientY-tapXY[1])<24&&!e.target.closest('input,textarea,.sl,.wc')){e.preventDefault();down.again=e.target}},{passive:false,capture:true});
+app.addEventListener('touchmove',e=>{const p=e.touches[0];if(down&&Math.hypot(p.clientX-down.x,p.clientY-down.y)>9)down.far=1},{passive:true,capture:true});
+app.addEventListener('touchend',()=>{if(!down)return;const n=performance.now();down.end=n;if(!down.far){tapAt=n;tapXY=[down.x,down.y];if(down.again)down.again.closest('button,a')?.click()}},{passive:true,capture:true});
+app.addEventListener('click',e=>{const card=e.target.closest('.nc,.row,.next,.art'),d=down;if(!card||!d||performance.now()-(d.end||0)>700||e.detail===0)return;
+ const news=card.matches('.nc'),held=d.end-d.t,bar=$('#tabs').getBoundingClientRect();
+ if(d.far||d.rolling||moved>d.t-(news?250:0)||held>650||(news&&held<35)||(!$('#tabs').classList.contains('off')&&d.y>bar.top-28)){e.stopPropagation();e.preventDefault()}},true);
+app.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
+
 /* ---------- events */
 app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(busy||!S)return;
  if(x=c('#tabs button,button[data-v]')){if(x.dataset.v!=view){tap();goTo(x.dataset.v,e)}}
@@ -155,7 +187,7 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(c('.back'))goBack(e);
  else if(c('#bb'))openBox(e);
  else if(c('#toast'))$('#toast').classList.remove('on');
- else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new')blank();if(v=='seek')Q={days:new Set(),parts:new Set(),loc:0,level:''};if(v=='news')openN.clear();if(v=='staff'){staff=null;api('admin/staff').then(x=>{staff=x;render()}).catch(oops)}if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new')$('#nd').scrollLeft=0}
+ else if(x=c('[data-n]')){tap('light');const v=x.dataset.n;openE=editL=null;if(v=='new')blank();if(v=='seek')Q={days:new Set(),parts:new Set(),loc:0,level:''};if(v=='news')openN.clear();if(v=='staff'){staff=null;api('admin/staff').then(x=>{staff=x;render()}).catch(oops)}if(v=='people'){people=null;api('admin/people').then(p=>{people=p;render()}).catch(oops)}goTo(v,e);if(v=='new'){$('#nd').scrollLeft=0;side='h';spin(1)}}
  else if(x=c('#no')){if(arm(x))leave()}
  else if(x=c('#go')){if(view=='new')save(e);else if(view=='seek')sendSeek(e);else if(!cur?.open)return;else if(!cur.me)join();else if(cur.me.state=='main'&&cur.me.confirm=='wait')confirm_(cur.id);else if(arm(x))leave()}
  else if(c('#adm')){adm=!adm;openE=repl=null;tap();render()}
@@ -166,8 +198,8 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(x=c('#cg')){if(arm(x,'Точно отменить? Все получат сообщение')){busy=true;try{await api('admin/games/'+cur.id,'DELETE');await load();goBack(e);say('Игра отменена, игроки получили сообщение')}catch(y){oops(y)}busy=false}}
  else if(x=c('[data-a]')){const a=x.dataset.a,g=cur;tap('light');
   if(a=='inv')go2(`https://t.me/share/url?url=${encodeURIComponent(link(g))}&text=${encodeURIComponent(t('invtext',{g:line(g)}))}`);
-  if(a=='cal'){const z=s=>new Date(s*1000).toISOString().replace(/[-:]|\.\d+/g,'');go2(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('TTCB: '+g.name)}&dates=${z(g.start)}/${z(g.start+7200)}&location=${encodeURIComponent(g.loc.name+', '+g.loc.addr+', Beograd')}`)}
-  if(a=='edit'){F={id:g.id,t:g.t,title:g.title,loc:g.loc.id,day:key(g.start),h:hm(g.start),n:g.n,p:g.p,ask:g.ask,auto:g.auto,repeat:g.repeat};goTo('new',e);$('#nd [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'})}
+  if(a=='cal'){const z=s=>new Date(s*1000).toISOString().replace(/[-:]|\.\d+/g,'');go2(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('TTCB: '+g.name)}&dates=${z(g.start)}/${z(g.end)}&location=${encodeURIComponent(g.loc.name+', '+g.loc.addr+', Beograd')}`)}
+  if(a=='edit'){F={id:g.id,t:g.t,title:g.title,loc:g.loc.id,day:key(g.start),h:hm(g.start),e:hm(g.end),n:g.n,p:g.p,ask:g.ask,auto:g.auto,repeat:g.repeat};side='h';goTo('new',e);spin(1);$('#nd [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'})}
   if(a=='guest'){x.outerHTML='<form id="gf" style="grid-column:1/-1;display:flex;gap:8px"><input class="fld" id="gn" maxlength="40" placeholder="Имя гостя" required autocomplete="off"><button class="mini pk" style="height:auto">Добавить</button></form>';$('#gn').focus()}}
  else if(x=c('[data-nw]')){tap('light');const i=+x.dataset.nw;openN.add(i);goTo('news',e);const n=$('#n'+i),v=$('#v-news');await wait(350);v.scrollTo({top:n.offsetTop+$('#v-news .head').offsetHeight-90,behavior:calm?'auto':'smooth'})}
  else if(x=c('[data-nm]')){openN.add(+x.dataset.nm);tap();newsList()}
@@ -180,13 +212,14 @@ app.addEventListener('click',async e=>{const c=s=>e.target.closest(s);let x;if(b
  else if(x=c('#ds')){if(arm(x)){try{S.seeks=await api('seeks/'+x.dataset.x,'DELETE');render()}catch(y){oops(y)}}}
  else if(x=c('[data-sw]')){const k=x.dataset.sw,on=!S.user[k];S.user[k]=on;x.setAttribute('aria-checked',on);tap();api('me','POST',{[k]:on}).catch(oops)}
  else if(c('#rp')){F.repeat=+!F.repeat;tap();form()}
- else if(x=c('#ty button')){F.t=[...x.parentNode.children].indexOf(x);if(!F.id){F.n=F.t?20:16;F.p=F.t?1000:500;F.h=F.t?'12:00':'19:00'}tap('light');form();wv+=.6}
+ else if(x=c('#tb button')){if(side!=x.dataset.t){side=x.dataset.t;tap('light');times();spin()}}
+ else if(x=c('#ty button')){F.t=[...x.parentNode.children].indexOf(x);if(!F.id){F.n=F.t?20:16;F.p=F.t?1000:500;F.h=F.t?'12:00':'19:00';F.e=F.t?'16:00':'21:00';side='h';spin()}tap('light');form();wv+=.6}
  else if(x=c('button.chip')){const p=x.parentNode.id,k=x.dataset.k;tap();
   if(p=='kd'){if(!k)Q.days.clear();else Q.days.has(k)?Q.days.delete(k):Q.days.add(k);seekForm()}
   else if(p=='kp'){Q.parts.has(k)?Q.parts.delete(k):Q.parts.add(k);seekForm()}
   else if(p=='kl'){Q.loc=+k;seekForm()}else if(p=='kv'){Q.level=Q.level==k?'':k;seekForm()}
   else if(p=='locs'){loc=+k;render();ev+=120;ex=.5}
-  else{if(p=='nl')F.loc=+k;if(p=='nd')F.day=k;if(p=='nt')F.h=k;if(p=='na')F.ask=+k;if(p=='nr')F.auto=+k;form()}}
+  else{if(p=='nl')F.loc=+k;if(p=='nd')F.day=k;if(p=='na')F.ask=+k;if(p=='nr')F.auto=+k;form()}}
  else if(x=c('[data-pe]')){const i=+x.dataset.pe;openE=openE==i?null:i;ppl()}
  else if(x=c('#sr')){if(arm(x,'Точно снять?')){try{await api(`admin/people/${x.dataset.x}/admin`,'POST');staff=await api('admin/staff');render();say('Больше не админ')}catch(y){oops(y)}}}
  else if(x=c('#si')){if(arm(x,'Точно?')){try{staff=await api('admin/staff/'+x.dataset.x,'DELETE');render()}catch(y){oops(y)}}}
@@ -197,7 +230,6 @@ app.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=t
  if(f.id=='sa'){const n=staff?.admins.length;staff=await api('admin/staff','POST',{username:$('#sn').value});f.reset();tap('success');render();say(staff.admins.length>n?'Админ добавлен, бот ему написал':'Записал. Станет админом, когда откроет бота')}
  if(f.id=='gf'){cur=full(await api(`admin/games/${cur.id}/guest`,'POST',{name:$('#gn').value}));render();scene('game')}
  if(f.dataset.lf!=null){const d=Object.fromEntries(new FormData(f)),id=+f.dataset.lf,l=S.locs.find(l=>l.id==id);await api('admin/locs'+(id?'/'+id:''),id?'PUT':'POST',{...d,active:l?!!l.active:true});editL=null;await load();say('Сохранено')}}catch(x){oops(x)}busy=false});
-app.addEventListener('change',e=>{if(e.target.id=='nti'&&e.target.value){F.h=e.target.value;form()}});
 app.addEventListener('input',e=>{if(e.target.id=='pq')ppl();if(e.target.id=='ti')F.title=e.target.value});
 /* fresh data while the screen is open; a new release reloads the page by itself */
 const typing=()=>document.activeElement?.matches?.('input,textarea')||armed;

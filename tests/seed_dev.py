@@ -11,7 +11,7 @@ for i, n in enumerate(N, 10): d.x("insert into users(id,name,username,dm,created
 d.x("insert into users(id,name,username,dm,admin,lang) values(1,'Максим','boss',1,1,'ru')")
 def at(days, h): return (datetime.now(TZ).replace(hour=h, minute=0, second=0, microsecond=0) + timedelta(days=days)).timestamp()
 def game(start, k, users, **o):
-    g = c.create({"type": "practice", "title": "", "loc": 1, "start": start, "seats": 16, "fee": 500, "ask": 4, "auto": 1, "repeat": 0} | o, 0)
+    g = c.create({"type": "practice", "title": "", "loc": 1, "start": start, "end": start + 7200, "seats": 16, "fee": 500, "ask": 4, "auto": 1, "repeat": 0} | o, 0)
     for u in users: now[0] += 1711; c.join(g, u)
     return g
 t0 = time.time()
