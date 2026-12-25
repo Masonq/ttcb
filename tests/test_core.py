@@ -68,7 +68,9 @@ def test_full_confirmation_day():
     a = " ".join(w.msgs(99))
     for x in ("P2: запись отменена", "P4 из резерва", "Не подтвердили: P3", "P5 из резерва не ответил", "Все подтвердили: 3 из 3"):
         assert x in a, x
-    w.at(17); assert "Скоро игра" in w.msgs(6)[-1]
+    w.d.x("update users set remind_h=1 where id=6")
+    w.at(17); assert "Скоро игра" in w.msgs(1)[-1] and "Скоро игра" not in w.msgs(6)[-1]
+    w.at(18); assert "Скоро игра" in w.msgs(6)[-1]; n = len(w.msgs(6)); w.at(18, 5); assert len(w.msgs(6)) == n
     w.at(20); assert w.c.game(w.g)["status"] == "open"
     with pytest.raises(Err): w.c.join(w.g, 2)
     w.at(21); assert w.c.game(w.g)["status"] == "done"
@@ -138,3 +140,9 @@ def test_languages_and_foreign_button():
     kb = json.loads(w.d.val("select kb from outbox where user=1 order by id desc limit 1"))
     assert kb[0][1]["text"] == "Dolazim"
     with pytest.raises(Err): w.c.confirm(w.c.mine(w.g, 1)["id"], 2)
+
+
+def test_offer_minutes_and_reminder_after_answer():
+    w = W(offer=45, seats=1); w.join(1, 2); w.at(15); w.c.leave(w.g, 1)
+    assert "до 15:45" in w.msgs(2)[-1]
+    w.d.x("update users set remind_h=6 where id=2"); w.conf(2); n = len(w.msgs(2)); w.at(16, 30); assert len(w.msgs(2)) == n

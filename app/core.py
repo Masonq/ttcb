@@ -9,7 +9,7 @@ from .cards import LOOK
 from .texts import hm, line, loc, stamp, t
 
 H = 3600
-OFFER = 20 * 60      # how long a reserve player has to confirm
+OFFER = 20           # minutes a reserve player has to confirm, unless the game says otherwise
 WINDOW = H           # asked at start-ask, answers are due one hour later
 
 
@@ -101,7 +101,7 @@ class Core:
             pos = (self.d.val("select max(pos) from entries where game=? and state='main'", gid) or 0) + 1
         live = g["asked"]
         guest = e["user"] < 0
-        until = min(now + OFFER, g["start"] - 60) if live and not guest else None
+        until = min(now + (g["offer"] or OFFER) * 60, g["start"] - 60) if live and not guest else None
         self.d.x("update entries set state='main',pos=?,confirm=?,offer=?,late=0 where id=?", pos, ("yes" if guest else "wait") if live else "", until, e["id"])
         if until:
             self.say(e["user"], "offer", self._yn(e["id"]), entry=e["id"], g=self._g(g), ts=lambda l: stamp(l, e["ts"]), t=hm(until))
@@ -194,7 +194,9 @@ class Core:
                 raise Err("closed")
             if e["confirm"] == "yes":
                 return g["id"]
-            self.d.x("update entries set confirm='yes',offer=null,late=0 where id=?", eid)
+            # whoever answers inside their own reminder window needs no second message
+            soon = self.now() >= g["start"] - (self.d.val("select remind_h from users where id=?", e["user"]) or 2) * H
+            self.d.x("update entries set confirm='yes',offer=null,late=0,reminded=? where id=?", int(soon), eid)
             self.touch(g["id"])
             self.say(e["user"], "yes", self._open(g), g=self._g(g))
             m = self.people(g["id"], "main")
@@ -239,8 +241,8 @@ class Core:
             if f["start"] < self.now() + 600:
                 raise Err("past")
             self._span(f)
-            gid = self.d.x("insert into games(type,title,loc,start,\"end\",seats,fee,ask,auto,repeat,created,by) values(?,?,?,?,?,?,?,?,?,?,?,?)",
-                           f["type"], f["title"], f["loc"], f["start"], f["end"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], self.now(), by).lastrowid
+            gid = self.d.x("insert into games(type,title,loc,start,\"end\",seats,fee,ask,auto,repeat,created,by,offer) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           f["type"], f["title"], f["loc"], f["start"], f["end"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], self.now(), by, f.get("offer", OFFER)).lastrowid
             g = self.game(gid)
             for u in self.d.all("select id from users where n_new=1 and dm=1 and id>0 and id!=?", by):
                 self.say(u["id"], "new", [[["b_join", f"j:{gid}"], ["b_open", f"open:{gid}"]]], g=self._g(g), n=g["seats"])
@@ -254,8 +256,8 @@ class Core:
             if f["start"] < self.now() + 600:
                 raise Err("past")
             self._span(f)
-            self.d.x("update games set type=?,title=?,loc=?,start=?,\"end\"=?,seats=?,fee=?,ask=?,auto=?,repeat=?,dirty=1 where id=?",
-                     f["type"], f["title"], f["loc"], f["start"], f["end"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], gid)
+            self.d.x("update games set type=?,title=?,loc=?,start=?,\"end\"=?,seats=?,fee=?,ask=?,auto=?,repeat=?,offer=?,dirty=1 where id=?",
+                     f["type"], f["title"], f["loc"], f["start"], f["end"], f["seats"], f["fee"], f["ask"], f["auto"], f["repeat"], f.get("offer", old["offer"]), gid)
             g = self.game(gid)
             if (g["start"], g["end"], g["loc"]) != (old["start"], old["end"], old["loc"]):
                 for e in self.people(gid, "main") + self.people(gid, "reserve"):
@@ -263,7 +265,7 @@ class Core:
             if g["start"] != old["start"] or (g["ask"] != old["ask"] and not old["asked"]):
                 # a new time needs new answers
                 self.d.x("update games set asked=0,deadline=null,nudged=0,closed=0,reminded=0 where id=?", gid)
-                self.d.x("update entries set confirm='',offer=null,late=0 where game=? and state='main'", gid)
+                self.d.x("update entries set confirm='',offer=null,late=0,reminded=0 where game=? and state='main'", gid)
             # fewer seats: the latest sign-ups go to the reserve, keeping their sign-up time
             m = sorted(self.people(gid, "main"), key=lambda e: e["ts"])
             for e in m[g["seats"]:]:
@@ -337,11 +339,13 @@ class Core:
             self.d.x("update games set closed=1 where id=?", gid)
             if wait:
                 self._close(g, wait)
-        if not g["reminded"] and now >= g["start"] - 2 * H:
-            self.d.x("update games set reminded=1 where id=?", gid)
-            for e in self.people(gid, "main"):
-                if e["confirm"] == "yes" and e["user"] > 0 and self.d.val("select n_remind from users where id=?", e["user"]):
-                    self.say(e["user"], "remind", self._open(g), g=self._g(g), addr=g["loc_addr"])
+        for e in self.people(gid, "main"):
+            if e["confirm"] == "yes" and not e["reminded"] and e["user"] > 0:
+                u = self.d.one("select n_remind,remind_h from users where id=?", e["user"])
+                if now >= g["start"] - u["remind_h"] * H:
+                    self.d.x("update entries set reminded=1 where id=?", e["id"])
+                    if u["n_remind"]:
+                        self.say(e["user"], "remind", self._open(g), g=self._g(g), addr=g["loc_addr"])
 
     def _close(self, g, wait):
         gid = g["id"]
@@ -369,4 +373,4 @@ class Core:
         d = loc(g["start"])
         nx = (d.replace(tzinfo=None) + timedelta(days=7)).replace(tzinfo=d.tzinfo).timestamp()
         if nx > self.now() + 600:
-            self.create({**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto")}, "repeat": 1, "start": nx, "end": nx + g["end"] - g["start"]}, g["by"] or 0)
+            self.create({**{k: g[k] for k in ("type", "title", "loc", "seats", "fee", "ask", "auto", "offer")}, "repeat": 1, "start": nx, "end": nx + g["end"] - g["start"]}, g["by"] or 0)
